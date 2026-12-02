@@ -1,0 +1,121 @@
+/* Desktop palette — JetBrains New UI (Islands Dark / OLED / Light). */
+@theme {
+  --color-workspace: #26282E;
+  --color-island: #1E1F22;
+  --color-editor: #1E1F22;
+  --color-raised: #2B2D30;
+  --color-stroke: #393B40;
+  --color-elevated-border: #4E5157;
+  --color-hover: #35373C;
+  --color-selection: #2E436E;
+  --color-info: #548AF7;
+  --color-mint: #93C1FA;
+  --color-accent: #3574F0;
+  --color-ink: #DFE1E5;
+  --color-secondary: #9DA0A8;
+  --color-muted: #9DA0A8;
+  --color-meta: #6F737A;
+  --color-icon: #CED0D6;
+  --color-dim: #6F737A;
+  --color-positive: #57965C;
+  --color-warning: #E5A93B;
+  --color-danger: #F75464;
+  --color-modified: #548AF7;
+  --color-added: #6AAB73;
+  --color-tab-active: #2B2D30;
+  --font-mono: var(--nc-mono);
+  --color-console: #1E1F22;
+  --color-studio: #1E1F22;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: var(--color-workspace);
+  --bg-island: var(--color-island);
+  --island-border: rgb(255 255 255 / 7%);
+  --accent-primary: #3574F0;
+  --nc-ui: "Inter Variable", "Inter", "Segoe UI", sans-serif;
+  --nc-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --nc-gap: 7px;
+  --nc-rail-width: 40px;
+  --nc-island-radius: 12px;
+  --nc-control-radius: 6px;
+  --nc-dialog-radius: 12px;
+  --nc-space-1: 4px;
+  --nc-space-2: 8px;
+  --nc-space-3: 12px;
+  --nc-space-4: 16px;
+  --nc-space-5: 24px;
+  --nc-type-meta: 12px;
+  --nc-type-ui: 13px;
+  --nc-type-title: 15px;
+  --nc-motion-fast: 120ms;
+  --nc-motion-base: 200ms;
+  --nc-motion-slow: 320ms;
+  --nc-ease: cubic-bezier(.2,.72,.25,1);
+  --nc-shadow-panel: 0 2px 8px rgb(0 0 0 / 26%);
+  --nc-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
+  --nc-scrim: rgb(10 11 14 / 62%);
+  --nc-overlay: #2B2D30;
+  --nc-accent-ink: #FFFFFF;
+  --nc-stage-dot: rgb(255 255 255 / 12%);
+  --nc-code-keyword: #CF8E6D;
+  --nc-code-string: #6AAB73;
+  --nc-code-number: #2AACB8;
+  --nc-code-function: #56A8F5;
+  --nc-code-constant: #C77DBB;
+  --nc-code-type: #B3AE60;
+}
+
+/* Theme palettes override semantic roles; component rules stay the same. */
+:root[data-theme="oled"] {
+  --color-workspace: #050608;
+  --color-island: #0E1014;
+  --color-editor: #0A0C0F;
+  --color-console: #0A0C0F;
+  --color-studio: #0A0C0F;
+  --color-raised: #191B20;
+  --color-tab-active: #191B20;
+  --color-hover: #24272E;
+  --color-stroke: #2B2E36;
+  --island-border: rgb(255 255 255 / 8%);
+  --nc-overlay: #191B20;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-workspace: #EBECF0;
+  --color-island: #FFFFFF;
+  --color-editor: #FFFFFF;
+  --color-console: #FFFFFF;
+  --color-studio: #FFFFFF;
+  --color-raised: #F2F3F7;
+  --color-tab-active: #F2F3F7;
+  --color-hover: #DFE1E5;
+  --color-stroke: #D3D5DB;
+  --color-elevated-border: #B8BCC6;
+  --color-ink: #080808;
+  --color-icon: #4E5157;
+  --color-secondary: #5A5D65;
+  --color-muted: #5A5D65;
+  --color-meta: #7A7E85;
+  --color-dim: #7A7E85;
+  --color-positive: #368746;
+  --color-warning: #B0780D;
+  --color-danger: #DB3B4B;
+  --color-info: #3574F0;
+  --color-modified: #3574F0;
+  --color-added: #368746;
+  --island-border: #D3D5DB;
+  --nc-overlay: #FFFFFF;
+  --nc-accent-ink: #FFFFFF;
+  --nc-stage-dot: rgb(0 0 0 / 10%);
+  --nc-shadow-panel: 0 1px 5px rgb(0 0 0 / 7%);
+  --nc-shadow-overlay: 0 10px 28px rgb(0 0 0 / 15%);
+  --nc-code-keyword: #0033B3;
+  --nc-code-string: #067D17;
+  --nc-code-number: #1750EB;
+  --nc-code-function: #00627A;
+  --nc-code-constant: #871094;
+  --nc-code-type: #000000;
+}
