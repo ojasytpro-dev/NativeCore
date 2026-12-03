@@ -1,6 +1,6 @@
 /* Desktop palette — JetBrains New UI (Islands Dark / OLED / Light). */
 @theme {
-  --color-workspace: #26282E;
+  --color-workspace: #101114;
   --color-island: #1E1F22;
   --color-editor: #1E1F22;
   --color-raised: #2B2D30;
@@ -24,7 +24,7 @@
   --color-added: #6AAB73;
   --color-tab-active: #2B2D30;
   --font-mono: var(--nc-mono);
-  --color-console: #1E1F22;
+  --color-console: #16171A;
   --color-studio: #1E1F22;
 }
 
@@ -32,13 +32,13 @@
   color-scheme: dark;
   --bg-canvas: var(--color-workspace);
   --bg-island: var(--color-island);
-  --island-border: rgb(255 255 255 / 7%);
+  --island-border: #2E3036;
   --accent-primary: #3574F0;
   --nc-ui: "Inter Variable", "Inter", "Segoe UI", sans-serif;
   --nc-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", Consolas, monospace;
-  --nc-gap: 7px;
+  --nc-gap: 6px;
   --nc-rail-width: 40px;
-  --nc-island-radius: 12px;
+  --nc-island-radius: 10px;
   --nc-control-radius: 6px;
   --nc-dialog-radius: 12px;
   --nc-space-1: 4px;
@@ -47,13 +47,13 @@
   --nc-space-4: 16px;
   --nc-space-5: 24px;
   --nc-type-meta: 12px;
-  --nc-type-ui: 13px;
+  --nc-type-ui: 12.5px;
   --nc-type-title: 15px;
   --nc-motion-fast: 120ms;
   --nc-motion-base: 200ms;
   --nc-motion-slow: 320ms;
   --nc-ease: cubic-bezier(.2,.72,.25,1);
-  --nc-shadow-panel: 0 2px 8px rgb(0 0 0 / 26%);
+  --nc-shadow-panel: none;
   --nc-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
   --nc-scrim: rgb(10 11 14 / 62%);
   --nc-overlay: #2B2D30;

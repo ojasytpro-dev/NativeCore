@@ -73,7 +73,7 @@ import type {
   RunPlatform,
 } from './types/ide';
 
-const DEFAULT_LAYOUT = { project: 232, devices: 318, console: 176 };
+const DEFAULT_LAYOUT = { project: 260, devices: 318, console: 234 };
 const layoutKey = 'nativecore.layout';
 function readLayout() {
   try {
@@ -89,7 +89,7 @@ function readLayout() {
       consoleHidden: saved.consoleHidden === true,
     };
   } catch {
-    return { ...DEFAULT_LAYOUT, projectHidden: false, devicesHidden: false, consoleHidden: false };
+    return { ...DEFAULT_LAYOUT, projectHidden: false, devicesHidden: true, consoleHidden: false };
   }
 }
 const MIN_PROJECT_WIDTH = 180;

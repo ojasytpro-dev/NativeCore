@@ -7,6 +7,7 @@ import {
   Settings,
   Smartphone,
   Square,
+  Zap,
 } from 'lucide-react';
 import type { DeviceTarget, NpmScript, ProjectMetadata, RunPlatform } from '../types/ide';
 import { WorkspaceDropdown } from './WorkspaceControls';
@@ -94,7 +95,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       <div className="workspace-drag-space" data-tauri-drag-region>
         <button type="button" className="workspace-command-trigger" onClick={onOpenSearch}
           aria-label="Search Everywhere" aria-keyshortcuts="Control+K Meta+K">
-          <Search /><span>Find files and commands</span><kbd>Ctrl+K</kbd>
+          <Search /><span>Search Everywhere</span><kbd>Shift+Shift</kbd>
         </button>
       </div>
       <div className="workspace-title-actions" data-tauri-drag-region>
@@ -137,6 +138,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             disabled={isMetroStarting}
             aria-keyshortcuts="Shift+F10" data-tooltip="Run App" data-shortcut="Shift+F10" className="run-primary">
             <Play className="fill-current" /><span>Run</span>
+          </button>
+          <button type="button" onClick={onFastRefresh} disabled={!isMetroRunning || isMetroStarting}
+            aria-label="Fast Refresh" data-tooltip="Fast Refresh" className="icon-button text-icon hidden sm:grid">
+            <Zap size={14} />
           </button>
           {(isMetroRunning || isMetroStarting) && <button type="button" onClick={onStop} aria-label="Stop Metro" data-tooltip="Stop Metro" className="icon-button text-danger">
             <Square size={14} />
