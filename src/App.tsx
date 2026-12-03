@@ -48,6 +48,7 @@ import {
   readProjectFile,
   renameProjectEntry,
   revealProjectEntry,
+  runMobileTask,
   runNpmScript,
   sendDeviceAction,
   setAndroidSdkPath,
@@ -56,6 +57,7 @@ import {
   stopAllProcesses,
   writeProjectFile,
 } from './lib/tauri-bridge';
+import { mobileTasks, type MobileTask } from './lib/mobile-tasks';
 import type {
   AvdBootMode,
   BottomConsoleTab,
@@ -809,6 +811,21 @@ export function App(): React.JSX.Element {
     catch (error) { appendMetroLine('error', String(error)); }
   };
 
+  const availableMobileTasks = projectRoot ? mobileTasks.filter((task) =>
+    task.requires === 'expo' ? project.framework === 'expo' : files.some((file) => file.path === 'tsconfig.json')
+  ) : [];
+
+  const handleMobileTask = async (task: MobileTask) => {
+    setBottomTab('metro');
+    setIsBottomCollapsed(false);
+    try {
+      await runMobileTask(project.path, task.id, task.id === 'build-android' ? selectedDeviceId : undefined);
+      appendMetroLine('info', task.title + ' started.');
+    } catch (error) {
+      appendMetroLine('error', String(error));
+    }
+  };
+
   const handleBootDevice = async (deviceId: string, bootMode?: AvdBootMode) => {
     if (bootingDevices.current.has(deviceId)) return;
     bootingDevices.current.add(deviceId);
@@ -1035,6 +1052,8 @@ export function App(): React.JSX.Element {
           gitStatuses={isDemoProject ? DEMO_GIT_STATUS : worktreeBranch?.path === project.path ? worktreeBranch.files ?? undefined : undefined}
           npmScripts={npmScripts}
           assets={MOCK_ASSETS}
+          mobileTasks={availableMobileTasks}
+          onRunMobileTask={handleMobileTask}
           tabs={tabs}
           symbols={outline?.tabId === activeTabId ? outline.symbols : []}
           jsxOutline={activeDocument?.roots ?? []}
@@ -1252,6 +1271,10 @@ export function App(): React.JSX.Element {
         onFastRefresh={handleFastRefresh}
         previewFile={previewFile}
         actions={[
+          ...availableMobileTasks.map((task) => ({
+            category: 'Action' as const, id: task.id, title: task.title, subtitle: task.detail,
+            onSelect: () => void handleMobileTask(task),
+          })),
           { category: 'Action', id: 'workspace-tour', title: 'Take the workspace tour', subtitle: 'Command palette, consoles and devices', onSelect: showTour },
           { category: 'Setting', id: 'settings', title: 'Preferences', subtitle: 'Theme, editor, terminal, React Native and Expo', shortcut: 'Ctrl+,', onSelect: () => settingsRef.current?.showModal() },
           ...recentProjects.map((recent) => ({ category: 'Project' as const, id: 'project-' + recent.path, title: recent.name, subtitle: recent.path, onSelect: () => void handlePickProject(recent.path) })),

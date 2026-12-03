@@ -261,6 +261,10 @@ export async function sendDeviceAction(
   );
 }
 
+export function runMobileTask(projectPath: string, task: import('./mobile-tasks').MobileTask['id'], deviceId?: string): Promise<void> {
+  return invoke('run_mobile_task', { projectPath, task, deviceId });
+}
+
 export async function runNpmScript(
   projectPath: string,
   scriptName: string

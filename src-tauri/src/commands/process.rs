@@ -193,6 +193,9 @@ pub fn monitor(app: AppHandle, key: String, pid: u32) {
                     metro_message(&app, if status.success() { "info" } else { "error" }, &format!("Metro exited with {status}."));
                 } else if key == "logcat" {
                     state.logcat_target = None;
+                } else if key == "mobile-task" {
+                    metro_message(&app, if status.success() { "info" } else { "error" },
+                        &format!("React Native task finished with {status}."));
                 } else if let Some(avd) = key.strip_prefix("avd:") {
                     state.emulators.remove(avd);
                     let _ = app.emit("devices-changed", ());
@@ -457,6 +460,52 @@ async fn launch_on_device(app: &AppHandle, root: std::path::PathBuf, pid: u32, s
 pub async fn fast_refresh_metro(state: State<'_>) -> Result<()> {
     let serial = state.lock().await.metro_target.clone().ok_or("Start Metro with a connected device first.")?;
     emulator::reload(&serial).await
+}
+
+#[tauri::command]
+pub async fn run_mobile_task(app: AppHandle, state: State<'_>, project_path: String, task: String, device_id: Option<String>) -> Result<()> {
+    let root = fs::project_root(&state, Some(&project_path)).await?;
+    let package = fs::package(&root).await?;
+    let expo = fs::is_expo(&package);
+    let args: &[&str] = match task.as_str() {
+        "check-expo" if expo => &["expo", "install", "--check"],
+        "export-web" if expo => &["expo", "export", "--platform", "web"],
+        "build-android" if expo => &["expo", "run:android", "--no-bundler"],
+        "typecheck" if root.join("tsconfig.json").is_file() => &["tsc", "--noEmit"],
+        _ => return Err("This task is unavailable for the current project.".into()),
+    };
+    let target = if task == "build-android" {
+        let id = device_id.as_deref().filter(|id| !id.is_empty()).ok_or("Select a running Android device before building.")?;
+        let serial = emulator::device_serial(&state, id).await?;
+        let status = emulator::adb_output(&serial, &["get-state"]).await?;
+        if String::from_utf8_lossy(&status).trim() != "device" {
+            return Err("The selected Android device is offline.".into());
+        }
+        Some(serial)
+    } else {
+        None
+    };
+    let mut guard = state.lock().await;
+    guard.ensure_active()?;
+    if guard.project.as_ref() != Some(&root) {
+        return Err("The active project changed.".into());
+    }
+    let key = "mobile-task";
+    if guard.children.contains_key(key) {
+        return Err("A React Native task is already running. See the Metro console.".into());
+    }
+    let cwd = fs::strip_win_prefix(&root.to_string_lossy());
+    let mut run = command("npx");
+    emulator::apply_sdk_env(&mut run);
+    run.current_dir(cwd).env("CI", "1").arg("--no-install").args(args);
+    if let Some(serial) = target {
+        run.args(["--device", &serial]);
+    }
+    let child = spawn(run, &app, LogKind::Metro)?;
+    let pid = child.id().ok_or("The React Native task exited before startup.")?;
+    guard.children.insert(key.into(), child);
+    monitor(app, key.into(), pid);
+    Ok(())
 }
 
 #[tauri::command]

@@ -210,7 +210,7 @@ export function ProjectLauncher({ projects, workspace, busy, error, onOpen, onRe
               disabled={creating} onClick={() => setSection('environment')}><Activity size={16} aria-hidden /><span>Environment</span></button>
           </nav>
           <footer className="launcher-sidebar-footer">
-            <span className="launcher-version">v0.1.0-alpha</span>
+            <span className="launcher-version">v0.1.0</span>
             <button type="button" onClick={onSettings} className="icon-button" aria-label="Customize" data-tooltip="Customize" data-shortcut="Ctrl+,"><Settings2 size={16} /></button>
 
           </footer>
