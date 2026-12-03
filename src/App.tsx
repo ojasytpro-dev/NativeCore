@@ -129,7 +129,6 @@ export function App(): React.JSX.Element {
   const [isLeftCollapsed, setIsLeftCollapsed] = useState(savedLayout.projectHidden);
   const [rightTab, setRightTab] = useState<RightToolTab | null>(savedLayout.devicesHidden ? null : 'devices');
   const [platform, setPlatform] = useState<RunPlatform>('Android');
-  const launchedPlatform = useRef<RunPlatform>('Android');
   const [rnSource, setRnSource] = useState<typeof import('./lib/rn-source') | null>(null);
   const [previewSelection, setPreviewSelection] = useState<PreviewSelection | null>(null);
   const metrics = usePreviewMetrics();
@@ -206,7 +205,6 @@ export function App(): React.JSX.Element {
   const [isMetroRunning, setIsMetroRunning] = useState(() => !isTauriRuntime());
   const [isMetroStarting, setIsMetroStarting] = useState(false);
   const [metroError, setMetroError] = useState(false);
-  const launchedMetroConfig = useRef('');
   const [webProject, setWebProject] = useState<string | null>(null);
   const [metroPort, setMetroPort] = useState(settings.metroPort);
   const displayedMetroPort = isMetroRunning ? metroPort : settings.metroPort;
@@ -234,6 +232,7 @@ export function App(): React.JSX.Element {
   const [focusPane, setFocusPane] = useState('editor');
   const [deviceStatus, setDeviceStatus] = useState('No online device');
   const [streamRequest, setStreamRequest] = useState(0);
+  const [previewTarget, setPreviewTarget] = useState<'Android' | 'Web'>('Android');
   const [worktreeBranch, setWorktreeBranch] = useState<{ path: string; branch: string | null; files?: Record<string, 'modified' | 'untracked'> | null }>();
   const [notice, setNotice] = useState<{ message: string }>();
   const [notifications, setNotifications] = useState<{ message: string; time: number }[]>([]);
@@ -736,23 +735,30 @@ export function App(): React.JSX.Element {
     setMetroError(false);
     const cache = resetCache || settings.clearCache;
     const mode = targetPlatform === 'Web' ? 'expo' : bundlerMode;
-    const metroConfig = project.path + '/' + settings.metroPort + '/' + mode;
-    const target = devices.find((device) => device.id === selectedDeviceId && device.state === 'online' && device.platform === 'android');
+    const target = devices.find((device) => device.id === selectedDeviceId && device.platform === 'android');
+    if (targetPlatform !== 'iOS') {
+      setRightTab('devices');
+      setPreviewTarget(targetPlatform);
+      setStreamRequest((version) => version + 1);
+    }
     appendMetroLine(
       'info',
       `${cache ? 'Resetting Metro cache and starting' : restart ? 'Restarting Metro' : 'Launching Metro'} for ${targetPlatform}…`
     );
     try {
-      const { port } = await startMetroAndRun(project.path, target?.id ?? '',
-        restart || launchedPlatform.current !== targetPlatform || launchedMetroConfig.current !== metroConfig,
+      const { port, web, android_error: androidError } = await startMetroAndRun(project.path, target?.id ?? '',
+        restart || cache,
         targetPlatform, cache, settings.metroPort, mode);
-      launchedPlatform.current = targetPlatform;
-      setWebProject(targetPlatform === 'Web' ? project.path : null);
-      launchedMetroConfig.current = metroConfig;
+      setWebProject((current) => !web ? null : targetPlatform === 'Web' ? project.path : current);
       setExpoRunning(mode === 'expo');
       setMetroPort(port);
       setIsMetroRunning(true);
       appendMetroLine('bundle', `Metro listening on :${port}`);
+      if (androidError) {
+        appendMetroLine('error', androidError);
+        announce('Android launch failed. Open Metro logs for details.');
+        return false;
+      }
       if (isTauriRuntime()) announce(`Metro ready on :${port}`);
       return true;
     } catch (error) {
@@ -952,6 +958,7 @@ export function App(): React.JSX.Element {
     if (id) setSelectedDeviceId(id);
     setRightTab('devices');
     setPlatform('Android');
+    setPreviewTarget('Android');
     setFocusPane('device');
     setStreamRequest((version) => version + 1);
     if (showLauncher) enterWorkspace();
@@ -1146,6 +1153,7 @@ export function App(): React.JSX.Element {
               key={project.path}
               initialSourcePreview={isDemoProject}
               reconnectRequest={streamRequest}
+              previewTarget={previewTarget}
               onStatus={setDeviceStatus}
               visible={!showLauncher && rightTab !== null}
               overlayOpen={isSearchOpen}
@@ -1166,7 +1174,7 @@ export function App(): React.JSX.Element {
               webPort={displayedMetroPort}
               webRunning={isMetroRunning && webProject === project.path}
               canStartWeb={project.path !== DEFAULT_PROJECT.path && project.framework === 'expo'}
-              onStartWeb={() => { setPlatform('Web'); return launchMetro(false, false, 'Web'); }}
+              onStartWeb={() => launchMetro(false, false, 'Web')}
               onPickWebProject={() => setShowLauncher(true)}
             />
             {rightTab === 'inspector' && <StyleInspector accent={accent} selection={styleTarget} properties={styleTarget?.style ? styledSource?.styles[styleTarget.style] : undefined} onChange={editStyle} />}
