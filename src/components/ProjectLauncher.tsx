@@ -6,6 +6,7 @@ import { displayProjectPath, projectPathKey } from '../lib/project-path';
 import { getLauncherEnvironment, getProjectPulse, isTauriRuntime, type LauncherEnvironment, type ProjectPulse } from '../lib/tauri-bridge';
 import { DesktopWindowControls } from './DesktopWindowControls';
 import { ProjectSetupDialog, templates, type ProjectSetup, type Template } from './ProjectSetupDialog';
+import { version } from '../../package.json';
 
 const recentKey = 'nativecore.recent-projects';
 
@@ -210,7 +211,7 @@ export function ProjectLauncher({ projects, workspace, busy, error, onOpen, onRe
               disabled={creating} onClick={() => setSection('environment')}><Activity size={16} aria-hidden /><span>Environment</span></button>
           </nav>
           <footer className="launcher-sidebar-footer">
-            <span className="launcher-version">v0.1.0</span>
+            <span className="launcher-version">v{version}</span>
             <button type="button" onClick={onSettings} className="icon-button" aria-label="Customize" data-tooltip="Customize" data-shortcut="Ctrl+,"><Settings2 size={16} /></button>
 
           </footer>
