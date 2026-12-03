@@ -22,6 +22,7 @@ interface DeviceEmulatorIslandProps {
   visible: boolean;
   initialSourcePreview: boolean;
   reconnectRequest: number;
+  previewTarget: 'Android' | 'Web';
   onStatus: (status: string) => void;
   overlayOpen?: boolean;
   hasPreview: boolean;
@@ -45,7 +46,7 @@ interface DeviceEmulatorIslandProps {
 }
 
 export function DeviceEmulatorIsland({
-  visible, initialSourcePreview, reconnectRequest, onStatus, overlayOpen = false, hasPreview, preview, devices, selectedDeviceId, onSelectDevice, onRefreshDevices, refreshingDevices,
+  visible, initialSourcePreview, reconnectRequest, previewTarget, onStatus, overlayOpen = false, hasPreview, preview, devices, selectedDeviceId, onSelectDevice, onRefreshDevices, refreshingDevices,
   deviceError, onSelectPlatform, onDeviceAction, onBootDevice, metroStarting, onClearCache, webPort, webRunning,
   canStartWeb, onStartWeb, onPickWebProject,
 }: DeviceEmulatorIslandProps) {
@@ -111,12 +112,13 @@ export function DeviceEmulatorIsland({
   useEffect(() => {
     if (handledRequest.current === reconnectRequest) return;
     handledRequest.current = reconnectRequest;
-    setDockMode('emulator');
-    setMode(online ? 'avd' : 'list');
+    setDockMode(previewTarget === 'Web' ? 'web' : 'emulator');
+    if (previewTarget === 'Web') return;
+    setMode(desktop ? 'avd' : 'preview');
     setScrcpyFailedDevice(null);
     setH264FailedDevice(null);
     setStreamVersion((version) => version + 1);
-  }, [online, reconnectRequest]);
+  }, [desktop, previewTarget, reconnectRequest]);
 
   const aspect = !live && videoSize && videoSize.width > 0 && videoSize.height > 0
     ? videoSize.width / videoSize.height

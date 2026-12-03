@@ -13,6 +13,14 @@ npm run tauri -- dev
 
 Open a React Native or Expo project from the Launchpad. NativeCore can discover ADB through the SDK environment or PATH. If needed, set the SDK location under **Settings > React Native & Expo**.
 
+## React Native workflow
+
+1. Create an Expo project from Launchpad or open an existing Expo or React Native CLI project.
+2. Choose an Android target and press **Run**. For Expo Web, open **Running Devices > Web Frame** and start the preview.
+3. Use **NPM Scripts** or **Search Everywhere** to check Expo dependencies, type-check a TypeScript project, export Expo Web to `dist/`, or build and install an Expo Android development app on the selected device.
+4. Inspect Metro and Android Logcat output in the bottom dock. Use the integrated terminal for custom project commands.
+
+Android development builds require the project's Java, Android SDK, and Gradle prerequisites. Expo Go can open projects that use its supported native modules. Projects with additional native modules need a development build. Use Xcode on macOS or an external build service for iOS builds.
 ## Repository layout
 
 - `src/` contains the React application, Monaco integration, and typed Tauri bridge.

@@ -36,6 +36,7 @@ pub fn run() {
             process::expo_go_url,
             process::fast_refresh_metro,
             process::run_npm_script,
+            process::run_mobile_task,
             process::start_logcat,
             process::stop_all_processes,
             terminal::spawn_terminal,

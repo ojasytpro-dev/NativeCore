@@ -18,6 +18,7 @@ pub struct AppState {
     pub streams: HashMap<String, StreamSession>,
     pub scrcpy: Option<ScrcpyDock>,
     pub metro_target: Option<String>,
+    pub metro_server: Option<(u16, bool, bool)>, // port, Expo, web enabled
     pub logcat_target: Option<String>,
     pub exiting: bool,
 }

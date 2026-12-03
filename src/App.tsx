@@ -48,6 +48,7 @@ import {
   readProjectFile,
   renameProjectEntry,
   revealProjectEntry,
+  runMobileTask,
   runNpmScript,
   sendDeviceAction,
   setAndroidSdkPath,
@@ -56,6 +57,7 @@ import {
   stopAllProcesses,
   writeProjectFile,
 } from './lib/tauri-bridge';
+import { mobileTasks, type MobileTask } from './lib/mobile-tasks';
 import type {
   AvdBootMode,
   BottomConsoleTab,
@@ -73,7 +75,7 @@ import type {
   RunPlatform,
 } from './types/ide';
 
-const DEFAULT_LAYOUT = { project: 232, devices: 318, console: 176 };
+const DEFAULT_LAYOUT = { project: 260, devices: 318, console: 234 };
 const layoutKey = 'nativecore.layout';
 function readLayout() {
   try {
@@ -89,7 +91,7 @@ function readLayout() {
       consoleHidden: saved.consoleHidden === true,
     };
   } catch {
-    return { ...DEFAULT_LAYOUT, projectHidden: false, devicesHidden: false, consoleHidden: false };
+    return { ...DEFAULT_LAYOUT, projectHidden: false, devicesHidden: true, consoleHidden: false };
   }
 }
 const MIN_PROJECT_WIDTH = 180;
@@ -129,7 +131,6 @@ export function App(): React.JSX.Element {
   const [isLeftCollapsed, setIsLeftCollapsed] = useState(savedLayout.projectHidden);
   const [rightTab, setRightTab] = useState<RightToolTab | null>(savedLayout.devicesHidden ? null : 'devices');
   const [platform, setPlatform] = useState<RunPlatform>('Android');
-  const launchedPlatform = useRef<RunPlatform>('Android');
   const [rnSource, setRnSource] = useState<typeof import('./lib/rn-source') | null>(null);
   const [previewSelection, setPreviewSelection] = useState<PreviewSelection | null>(null);
   const metrics = usePreviewMetrics();
@@ -206,7 +207,6 @@ export function App(): React.JSX.Element {
   const [isMetroRunning, setIsMetroRunning] = useState(() => !isTauriRuntime());
   const [isMetroStarting, setIsMetroStarting] = useState(false);
   const [metroError, setMetroError] = useState(false);
-  const launchedMetroConfig = useRef('');
   const [webProject, setWebProject] = useState<string | null>(null);
   const [metroPort, setMetroPort] = useState(settings.metroPort);
   const displayedMetroPort = isMetroRunning ? metroPort : settings.metroPort;
@@ -234,6 +234,7 @@ export function App(): React.JSX.Element {
   const [focusPane, setFocusPane] = useState('editor');
   const [deviceStatus, setDeviceStatus] = useState('No online device');
   const [streamRequest, setStreamRequest] = useState(0);
+  const [previewTarget, setPreviewTarget] = useState<'Android' | 'Web'>('Android');
   const [worktreeBranch, setWorktreeBranch] = useState<{ path: string; branch: string | null; files?: Record<string, 'modified' | 'untracked'> | null }>();
   const [notice, setNotice] = useState<{ message: string }>();
   const [notifications, setNotifications] = useState<{ message: string; time: number }[]>([]);
@@ -736,23 +737,30 @@ export function App(): React.JSX.Element {
     setMetroError(false);
     const cache = resetCache || settings.clearCache;
     const mode = targetPlatform === 'Web' ? 'expo' : bundlerMode;
-    const metroConfig = project.path + '/' + settings.metroPort + '/' + mode;
-    const target = devices.find((device) => device.id === selectedDeviceId && device.state === 'online' && device.platform === 'android');
+    const target = devices.find((device) => device.id === selectedDeviceId && device.platform === 'android');
+    if (targetPlatform !== 'iOS') {
+      setRightTab('devices');
+      setPreviewTarget(targetPlatform);
+      setStreamRequest((version) => version + 1);
+    }
     appendMetroLine(
       'info',
       `${cache ? 'Resetting Metro cache and starting' : restart ? 'Restarting Metro' : 'Launching Metro'} for ${targetPlatform}…`
     );
     try {
-      const { port } = await startMetroAndRun(project.path, target?.id ?? '',
-        restart || launchedPlatform.current !== targetPlatform || launchedMetroConfig.current !== metroConfig,
+      const { port, web, android_error: androidError } = await startMetroAndRun(project.path, target?.id ?? '',
+        restart || cache,
         targetPlatform, cache, settings.metroPort, mode);
-      launchedPlatform.current = targetPlatform;
-      setWebProject(targetPlatform === 'Web' ? project.path : null);
-      launchedMetroConfig.current = metroConfig;
+      setWebProject((current) => !web ? null : targetPlatform === 'Web' ? project.path : current);
       setExpoRunning(mode === 'expo');
       setMetroPort(port);
       setIsMetroRunning(true);
       appendMetroLine('bundle', `Metro listening on :${port}`);
+      if (androidError) {
+        appendMetroLine('error', androidError);
+        announce('Android launch failed. Open Metro logs for details.');
+        return false;
+      }
       if (isTauriRuntime()) announce(`Metro ready on :${port}`);
       return true;
     } catch (error) {
@@ -801,6 +809,21 @@ export function App(): React.JSX.Element {
     appendMetroLine('info', `> npm run ${script.name} (${script.command})`);
     try { await runNpmScript(project.path, script.name); }
     catch (error) { appendMetroLine('error', String(error)); }
+  };
+
+  const availableMobileTasks = projectRoot ? mobileTasks.filter((task) =>
+    task.requires === 'expo' ? project.framework === 'expo' : files.some((file) => file.path === 'tsconfig.json')
+  ) : [];
+
+  const handleMobileTask = async (task: MobileTask) => {
+    setBottomTab('metro');
+    setIsBottomCollapsed(false);
+    try {
+      await runMobileTask(project.path, task.id, task.id === 'build-android' ? selectedDeviceId : undefined);
+      appendMetroLine('info', task.title + ' started.');
+    } catch (error) {
+      appendMetroLine('error', String(error));
+    }
   };
 
   const handleBootDevice = async (deviceId: string, bootMode?: AvdBootMode) => {
@@ -952,6 +975,7 @@ export function App(): React.JSX.Element {
     if (id) setSelectedDeviceId(id);
     setRightTab('devices');
     setPlatform('Android');
+    setPreviewTarget('Android');
     setFocusPane('device');
     setStreamRequest((version) => version + 1);
     if (showLauncher) enterWorkspace();
@@ -1028,6 +1052,8 @@ export function App(): React.JSX.Element {
           gitStatuses={isDemoProject ? DEMO_GIT_STATUS : worktreeBranch?.path === project.path ? worktreeBranch.files ?? undefined : undefined}
           npmScripts={npmScripts}
           assets={MOCK_ASSETS}
+          mobileTasks={availableMobileTasks}
+          onRunMobileTask={handleMobileTask}
           tabs={tabs}
           symbols={outline?.tabId === activeTabId ? outline.symbols : []}
           jsxOutline={activeDocument?.roots ?? []}
@@ -1146,6 +1172,7 @@ export function App(): React.JSX.Element {
               key={project.path}
               initialSourcePreview={isDemoProject}
               reconnectRequest={streamRequest}
+              previewTarget={previewTarget}
               onStatus={setDeviceStatus}
               visible={!showLauncher && rightTab !== null}
               overlayOpen={isSearchOpen}
@@ -1166,7 +1193,7 @@ export function App(): React.JSX.Element {
               webPort={displayedMetroPort}
               webRunning={isMetroRunning && webProject === project.path}
               canStartWeb={project.path !== DEFAULT_PROJECT.path && project.framework === 'expo'}
-              onStartWeb={() => { setPlatform('Web'); return launchMetro(false, false, 'Web'); }}
+              onStartWeb={() => launchMetro(false, false, 'Web')}
               onPickWebProject={() => setShowLauncher(true)}
             />
             {rightTab === 'inspector' && <StyleInspector accent={accent} selection={styleTarget} properties={styleTarget?.style ? styledSource?.styles[styleTarget.style] : undefined} onChange={editStyle} />}
@@ -1244,6 +1271,10 @@ export function App(): React.JSX.Element {
         onFastRefresh={handleFastRefresh}
         previewFile={previewFile}
         actions={[
+          ...availableMobileTasks.map((task) => ({
+            category: 'Action' as const, id: task.id, title: task.title, subtitle: task.detail,
+            onSelect: () => void handleMobileTask(task),
+          })),
           { category: 'Action', id: 'workspace-tour', title: 'Take the workspace tour', subtitle: 'Command palette, consoles and devices', onSelect: showTour },
           { category: 'Setting', id: 'settings', title: 'Preferences', subtitle: 'Theme, editor, terminal, React Native and Expo', shortcut: 'Ctrl+,', onSelect: () => settingsRef.current?.showModal() },
           ...recentProjects.map((recent) => ({ category: 'Project' as const, id: 'project-' + recent.path, title: recent.name, subtitle: recent.path, onSelect: () => void handlePickProject(recent.path) })),

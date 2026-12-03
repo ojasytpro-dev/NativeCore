@@ -131,14 +131,14 @@ export async function startMetroAndRun(
   resetCache = false,
   port = 8081,
   bundlerMode = 'auto'
-): Promise<{ pid: number; port: number }> {
+): Promise<{ pid: number; port: number; web: boolean; android_error?: string | null }> {
   if (isTauriRuntime()) {
     return invoke('start_metro_and_run', { projectPath, deviceId, restart, platform, resetCache, port, bundlerMode });
   }
-  return safeInvoke<{ pid: number; port: number }>(
+  return safeInvoke<{ pid: number; port: number; web: boolean }>(
     'start_metro_and_run',
     { projectPath, deviceId, restart },
-    () => ({ pid: 48210, port })
+    () => ({ pid: 48210, port, web: false })
   );
 }
 
@@ -259,6 +259,10 @@ export async function sendDeviceAction(
     { deviceId, action },
     () => undefined
   );
+}
+
+export function runMobileTask(projectPath: string, task: import('./mobile-tasks').MobileTask['id'], deviceId?: string): Promise<void> {
+  return invoke('run_mobile_task', { projectPath, task, deviceId });
 }
 
 export async function runNpmScript(

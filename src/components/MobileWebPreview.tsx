@@ -21,7 +21,7 @@ export function MobileWebPreview({ port, running, starting, canStart, deviceInde
   const stage = useRef<HTMLDivElement>(null);
   const device = webPreviewDevices[deviceIndex] ?? webPreviewDevices[0];
   const scale = Math.max(0, Math.min((available.width - 12) / device.width, (available.height - 12) / device.height));
-  const url = 'http://localhost:' + port;
+  const url = 'http://127.0.0.1:' + port;
   const sameOrigin = url === window.location.origin;
   const showFrame = running && !starting && !sameOrigin;
 

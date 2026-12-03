@@ -188,10 +188,14 @@ pub fn monitor(app: AppHandle, key: String, pid: u32) {
                 }
                 if key == "metro" {
                     state.metro_target = None;
+                    state.metro_server = None;
                     let _ = app.emit("metro-running", false);
                     metro_message(&app, if status.success() { "info" } else { "error" }, &format!("Metro exited with {status}."));
                 } else if key == "logcat" {
                     state.logcat_target = None;
+                } else if key == "mobile-task" {
+                    metro_message(&app, if status.success() { "info" } else { "error" },
+                        &format!("React Native task finished with {status}."));
                 } else if let Some(avd) = key.strip_prefix("avd:") {
                     state.emulators.remove(avd);
                     let _ = app.emit("devices-changed", ());
@@ -206,6 +210,8 @@ pub fn monitor(app: AppHandle, key: String, pid: u32) {
 pub struct MetroProcess {
     pid: u32,
     port: u16,
+    web: bool,
+    android_error: Option<String>,
 }
 
 #[tauri::command]
@@ -239,17 +245,51 @@ pub async fn start_metro_and_run(
     if !matches!(platform, "Android" | "iOS" | "Web") || (platform == "Web" && !expo) {
         return Err("Web launch requires an Expo project.".into());
     }
-    let serial = if device_id.is_empty() || platform != "Android" { None } else { Some(emulator::device_serial(&state, &device_id).await?) };
+    let cwd = std::path::PathBuf::from(fs::strip_win_prefix(&root.to_string_lossy()));
+    let web = expo && (platform == "Web" || cwd.ancestors().any(|directory| {
+        directory.join("node_modules/react-dom/package.json").is_file()
+    }));
+    let serial = if platform == "Android" {
+        if device_id.is_empty() {
+            return Err("Select an Android emulator or connect an Android device.".into());
+        }
+        if device_id.starts_with("avd:") && emulator::device_serial(&state, &device_id).await.is_err() {
+            emulator::boot_avd_device(app.clone(), state.clone(), device_id.clone(), None).await?;
+        }
+        Some(emulator::device_serial(&state, &device_id).await?)
+    } else {
+        None
+    };
     let mut guard = state.lock().await;
     guard.ensure_active()?;
     if guard.project.as_ref() != Some(&root) {
         return Err("The active project changed.".into());
     }
-    if restart == Some(true) {
+    if restart != Some(true)
+        && let Some((running_port, running_expo, running_web)) = guard.metro_server
+        && running_port == port && running_expo == expo && (platform != "Web" || running_web)
+        && let Some(pid) = guard.children.get("metro").and_then(|child| child.id())
+    {
+        if let Some(serial) = &serial {
+            guard.metro_target = Some(serial.clone());
+        }
+        drop(guard);
+        if platform == "Web" {
+            wait_for_expo_web(port).await?;
+        }
+        let android_error = if let Some(serial) = serial {
+            launch_on_device(&app, cwd, pid, serial, expo, port).await.err()
+        } else {
+            None
+        };
+        return Ok(MetroProcess { pid, port, web: running_web, android_error });
+    }
+    if guard.children.contains_key("metro") {
         for key in ["run-android", "metro"] {
             if let Some(mut child) = guard.children.remove(key) {
                 if key == "metro" {
                     guard.metro_target = None;
+                    guard.metro_server = None;
                     let _ = app.emit("metro-running", false);
                 }
                 let _ = child.start_kill();
@@ -259,19 +299,17 @@ pub async fn start_metro_and_run(
                     .map_err(error)?;
             }
         }
-    } else if guard.children.contains_key("metro") {
-        return Err("Metro is already running.".into());
     }
     let _available = std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|err| format!("Metro port {port} is unavailable: {err}"))?;
     drop(_available);
     let mut run = command("npx");
     emulator::apply_sdk_env(&mut run);
-    let cwd = std::path::PathBuf::from(fs::strip_win_prefix(&root.to_string_lossy()));
     run.current_dir(&cwd).args(["--no-install", if expo { "expo" } else { "react-native" }, "start", "--port", &port.to_string()]);
     if expo {
         run.arg("--lan");
-        if platform == "Web" {
+        if web {
             run.arg("--web");
+            run.env("BROWSER", "none");
         } else if platform == "iOS" && cfg!(target_os = "macos") {
             run.arg("--ios");
         }
@@ -310,16 +348,36 @@ pub async fn start_metro_and_run(
         }
     }
     {
-        let guard = state.lock().await;
+        let mut guard = state.lock().await;
         if guard.children.get("metro").and_then(|child| child.id()) != Some(pid) {
-            return Err("Metro stopped before opening its port.".into());
+            return Err("Metro stopped before launch.".into());
         }
+        guard.metro_server = Some((port, expo, web));
         let _ = app.emit("metro-running", true);
     }
-    if let Some(serial) = serial {
-        tokio::spawn(launch_on_device(app, cwd, pid, serial, expo, port));
+    if platform == "Web" {
+        wait_for_expo_web(port).await?;
     }
-    Ok(MetroProcess { pid, port })
+    let android_error = if let Some(serial) = serial {
+        launch_on_device(&app, cwd, pid, serial, expo, port).await.err()
+    } else {
+        None
+    };
+    Ok(MetroProcess { pid, port, web, android_error })
+}
+
+async fn wait_for_expo_web(port: u16) -> Result<()> {
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(60)).build().map_err(error)?;
+    let response = client.get(format!("http://127.0.0.1:{port}/"))
+        .header(reqwest::header::ACCEPT, "text/html")
+        .send().await.map_err(|err| format!("Expo Web did not respond: {err}"))?;
+    if !response.status().is_success()
+        || !response.headers().get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()).is_some_and(|value| value.starts_with("text/html"))
+    {
+        return Err(format!("Expo Web did not serve an HTML page (HTTP {}). Check the Expo web dependencies and Metro logs.", response.status()));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -330,8 +388,7 @@ pub fn expo_go_url(port: u16) -> Result<String> {
     Ok(format!("exp://{ip}:{port}"))
 }
 
-async fn launch_on_device(app: AppHandle, root: std::path::PathBuf, pid: u32, serial: String, expo: bool, metro_port: u16) {
-    let result = async {
+async fn launch_on_device(app: &AppHandle, root: std::path::PathBuf, pid: u32, serial: String, expo: bool, metro_port: u16) -> Result<()> {
         let shared = app.state::<crate::state::SharedState>();
         let port = format!("tcp:{metro_port}");
         if shared.lock().await.children.get("metro").and_then(|child| child.id()) != Some(pid) {
@@ -339,10 +396,44 @@ async fn launch_on_device(app: AppHandle, root: std::path::PathBuf, pid: u32, se
         }
         emulator::adb_output(&serial, &["reverse", &port, &port]).await?;
         if expo {
+            // Expo's launcher resolves the project's actual runtime and can
+            // prepare Expo Go. It has no serial option, so only use it when
+            // the selected emulator is the sole online Android target.
+            let mut adb = emulator::adb();
+            adb.args(["devices"]);
+            let devices = output(adb).await?;
+            let listing = String::from_utf8_lossy(&devices);
+            let mut online = listing.lines().filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                let id = fields.next()?;
+                (fields.next() == Some("device")).then_some(id)
+            });
+            if serial.starts_with("emulator-") && online.next() == Some(serial.as_str()) && online.next().is_none() {
+                let client = reqwest::Client::builder().no_proxy()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(Duration::from_secs(150)).build().map_err(error)?;
+                let response = client.post(format!("http://127.0.0.1:{metro_port}/_expo/open?platform=android"))
+                    .send().await.map_err(|err| format!("Expo Android launcher did not respond: {err}"))?;
+                let status = response.status();
+                if response.headers().get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok()).is_some_and(|value| value.starts_with("application/json"))
+                {
+                    let reply: serde_json::Value = response.json().await.map_err(error)?;
+                    if status.is_success() && reply.get("url").is_some() {
+                        return Ok(());
+                    }
+                    if let Some(details) = reply["details"].as_str().or_else(|| reply["error"].as_str()) {
+                        return Err(format!("Expo could not launch Android: {details}"));
+                    }
+                }
+                // Older Expo CLI versions lack the launch endpoint.
+            }
             let uri = format!("exp://127.0.0.1:{metro_port}");
-            let result = emulator::adb_output(&serial, &["shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", &uri]).await?;
-            if String::from_utf8_lossy(&result).contains("Error:") {
-                return Err(String::from_utf8_lossy(&result).trim().to_owned());
+            let result = emulator::adb_output(&serial, &["shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", &uri, "-p", "host.exp.exponent"])
+                .await.map_err(|err| format!("Could not launch Expo Go on {serial}. Check that a compatible Expo Go is installed. {err}"))?;
+            let reply = String::from_utf8_lossy(&result);
+            if reply.contains("Error:") {
+                return Err(format!("Android could not open the project. Make sure a compatible Expo Go is installed on {serial}. {}", reply.trim()));
             }
         } else {
             let mut guard = shared.lock().await;
@@ -352,23 +443,69 @@ async fn launch_on_device(app: AppHandle, root: std::path::PathBuf, pid: u32, se
             let mut run = command("npx");
             emulator::apply_sdk_env(&mut run);
             run.current_dir(root).args(["--no-install", "react-native", "run-android", "--no-packager", "--device", &serial, "--port", &metro_port.to_string()]);
-            let child = spawn(run, &app, LogKind::Metro)?;
+            if let Some(mut previous) = guard.children.remove("run-android") {
+                let _ = previous.start_kill();
+                let _ = timeout(Duration::from_secs(4), previous.wait()).await;
+            }
+            let child = spawn(run, app, LogKind::Metro)?;
             if let Some(pid) = child.id() {
                 guard.children.insert("run-android".into(), child);
                 monitor(app.clone(), "run-android".into(), pid);
             }
         }
         Ok(())
-    }.await;
-    if let Err(err) = result {
-        metro_message(&app, "error", &err);
-    }
 }
 
 #[tauri::command]
 pub async fn fast_refresh_metro(state: State<'_>) -> Result<()> {
     let serial = state.lock().await.metro_target.clone().ok_or("Start Metro with a connected device first.")?;
     emulator::reload(&serial).await
+}
+
+#[tauri::command]
+pub async fn run_mobile_task(app: AppHandle, state: State<'_>, project_path: String, task: String, device_id: Option<String>) -> Result<()> {
+    let root = fs::project_root(&state, Some(&project_path)).await?;
+    let package = fs::package(&root).await?;
+    let expo = fs::is_expo(&package);
+    let args: &[&str] = match task.as_str() {
+        "check-expo" if expo => &["expo", "install", "--check"],
+        "export-web" if expo => &["expo", "export", "--platform", "web"],
+        "build-android" if expo => &["expo", "run:android", "--no-bundler"],
+        "typecheck" if root.join("tsconfig.json").is_file() => &["tsc", "--noEmit"],
+        _ => return Err("This task is unavailable for the current project.".into()),
+    };
+    let target = if task == "build-android" {
+        let id = device_id.as_deref().filter(|id| !id.is_empty()).ok_or("Select a running Android device before building.")?;
+        let serial = emulator::device_serial(&state, id).await?;
+        let status = emulator::adb_output(&serial, &["get-state"]).await?;
+        if String::from_utf8_lossy(&status).trim() != "device" {
+            return Err("The selected Android device is offline.".into());
+        }
+        Some(serial)
+    } else {
+        None
+    };
+    let mut guard = state.lock().await;
+    guard.ensure_active()?;
+    if guard.project.as_ref() != Some(&root) {
+        return Err("The active project changed.".into());
+    }
+    let key = "mobile-task";
+    if guard.children.contains_key(key) {
+        return Err("A React Native task is already running. See the Metro console.".into());
+    }
+    let cwd = fs::strip_win_prefix(&root.to_string_lossy());
+    let mut run = command("npx");
+    emulator::apply_sdk_env(&mut run);
+    run.current_dir(cwd).env("CI", "1").arg("--no-install").args(args);
+    if let Some(serial) = target {
+        run.args(["--device", &serial]);
+    }
+    let child = spawn(run, &app, LogKind::Metro)?;
+    let pid = child.id().ok_or("The React Native task exited before startup.")?;
+    guard.children.insert(key.into(), child);
+    monitor(app, key.into(), pid);
+    Ok(())
 }
 
 #[tauri::command]
@@ -421,6 +558,7 @@ pub async fn start_logcat(app: AppHandle, state: State<'_>, device_id: Option<St
 
 pub async fn stop(state: &mut AppState) {
     state.metro_target = None;
+    state.metro_server = None;
     state.logcat_target = None;
     state.emulators.clear();
     state.scrcpy = None;

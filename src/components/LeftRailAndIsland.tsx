@@ -29,6 +29,7 @@ import { displayProjectPath } from '../lib/project-path';
 import { WorkspaceDropdown } from './WorkspaceControls';
 import { ComponentOutline } from './ReactNativeTools';
 import type { RnNode } from '../lib/rn-source';
+import type { MobileTask } from '../lib/mobile-tasks';
 
 export const leftToolLabels: Record<LeftToolTab, string> = {
   project: 'Project',
@@ -59,6 +60,8 @@ interface ProjectIslandProps {
   dirtyPaths: Set<string>;
   gitStatuses?: Readonly<Record<string, 'modified' | 'untracked'>>;
   npmScripts: NpmScript[];
+  mobileTasks: readonly MobileTask[];
+  onRunMobileTask: (task: MobileTask) => void;
   assets: AssetItem[];
   tabs: EditorTab[];
   symbols: EditorSymbol[];
@@ -84,6 +87,8 @@ export const ProjectIsland: React.FC<ProjectIslandProps> = ({
   dirtyPaths,
   gitStatuses,
   npmScripts,
+  mobileTasks,
+  onRunMobileTask,
   assets,
   tabs,
   symbols,
@@ -327,6 +332,18 @@ export const ProjectIsland: React.FC<ProjectIslandProps> = ({
 
         {activeTab === 'npm' && (
           <div className="flex flex-col">
+            {mobileTasks.length > 0 && (
+              <section aria-label="React Native tasks" className="mb-2 border-b border-stroke pb-2">
+                <h2 className="px-2 pb-1 text-xs font-medium text-secondary">React Native tasks</h2>
+                {mobileTasks.map((task) => (
+                  <button key={task.id} type="button" title={task.detail} onClick={() => onRunMobileTask(task)}
+                    className="flex h-6 w-full items-center gap-2 rounded px-2 text-left hover:bg-hover">
+                    <Play size={12} className="shrink-0 text-positive" aria-hidden />
+                    <span className="truncate">{task.title}</span>
+                  </button>
+                ))}
+              </section>
+            )}
             {!npmScripts.length && <p className="px-2 py-3 text-secondary">No scripts in package.json</p>}
             {npmScripts.map((script) => (
               <div

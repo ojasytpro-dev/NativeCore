@@ -11,7 +11,7 @@ export const defaults = {
   fontSize: 13,
   tabSize: 2 as 2 | 4,
   wordWrap: false,
-  minimap: false,
+  minimap: true,
   formatOnSave: true,
   lineNumbers: true,
   metroPort: 8081,
