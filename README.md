@@ -2,6 +2,12 @@
 
 NativeCore is a Windows desktop IDE for React Native and Expo. It brings a Monaco editor, a project explorer, Metro, a native terminal, and an Android device dock into one workspace.
 
+## Install on Windows
+
+Download the x64 setup executable from [GitHub Releases](https://github.com/ojasytpro-dev/NativeCore/releases/latest) and run it. The installer includes the Microsoft Edge WebView2 runtime and installs it when Windows needs it. Launch NativeCore from the Start menu.
+
+Rust, Python, Node.js, and Visual Studio Build Tools are unnecessary for installing or opening NativeCore. To start Metro or run Expo and React Native project commands, install Node.js and the project's dependencies. For device and emulator work, set up Android SDK Platform-Tools and an Android device or AVD. Java and Gradle are needed for native Android builds.
+
 ## Run from source
 
 Install [Node.js](https://nodejs.org/) 24 or newer, [Rust](https://rustup.rs/) with the MSVC toolchain, and the Windows [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Android features also require Android SDK Platform-Tools. Install the Android Emulator and create an AVD if you want to test without a physical device.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "NativeCore",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.nativecore.ide",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -28,6 +28,12 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller",
+        "silent": true
+      }
+    },
     "resources": [
       "resources/scrcpy-server"
     ],
