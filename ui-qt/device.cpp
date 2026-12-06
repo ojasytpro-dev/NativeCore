@@ -24,8 +24,8 @@ extern "C" {
 namespace {
 constexpr qsizetype HeaderSize = 12;
 constexpr quint32 MaxPacketSize = 4 * 1024 * 1024;
-constexpr quint64 ConfigFlag = quint64{1} << 63;
-constexpr quint64 KeyFrameFlag = quint64{1} << 62;
+constexpr quint64 ConfigFlag = quint64{1} << 62;
+constexpr quint64 KeyFrameFlag = quint64{1} << 61;
 
 class Decoder {
 public:
@@ -232,10 +232,12 @@ DeviceViewport::DeviceViewport(QWidget *parent) : QVideoWidget(parent), worker(n
     connect(worker, &VideoWorker::frame, this, [this](quint64 id, const QImage &image, const QString &mode) {
         worker->queued.store(false);
         if (id != generation) return;
+        const bool firstFrame = codec.isEmpty();
         current = image;
         codec = mode;
         videoSink()->setVideoFrame(QVideoFrame(image));
         ++rendered;
+        if (firstFrame) emit statusChanged(tr("Live"));
     });
     connect(worker, &VideoWorker::state, this, [this](quint64 id, const QString &message) {
         if (id != generation) return;

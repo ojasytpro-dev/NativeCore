@@ -1,4 +1,5 @@
 mod android;
+mod editor;
 mod process;
 mod stream;
 mod terminal;
@@ -66,6 +67,7 @@ struct Engine {
     task: Mutex<Option<Job>>,
     terminal: Mutex<Option<Arc<terminal::TerminalSession>>>,
     stream: Mutex<Option<Job>>,
+    editor: Arc<editor::EditorEngine>,
     logs: broadcast::Sender<String>,
     shutdown: CancellationToken,
     tasks: TaskTracker,
@@ -153,6 +155,7 @@ async fn main() -> Result<()> {
         task: Mutex::new(None),
         terminal: Mutex::new(None),
         stream: Mutex::new(None),
+        editor: Arc::new(editor::EditorEngine::new()),
         logs: broadcast::channel(1024).0,
         shutdown: shutdown.clone(),
         tasks: TaskTracker::new(),
@@ -173,6 +176,12 @@ async fn main() -> Result<()> {
         .route("/terminal/input", post(terminal_input))
         .route("/terminal/resize", post(resize_terminal))
         .route("/terminal/stop", post(stop_terminal))
+        .route("/editor/open", post(editor_open))
+        .route("/editor/delta", post(editor_delta))
+        .route("/editor/completions", post(editor_completions))
+        .route("/editor/quickinfo", post(editor_quickinfo))
+        .route("/editor/definition", post(editor_definition))
+        .route("/editor/close", post(editor_close))
         .layer(DefaultBodyLimit::max(24 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), authenticate))
         .with_state(app.clone());
@@ -293,6 +302,7 @@ async fn open_workspace(State(app): State<Shared>, Json(input): Json<Open>) -> A
         }
         *app.workspace.write().await = Some(root.clone());
     }
+    app.editor.set_workspace(root.clone()).await;
     let path = workspace::strip_win_prefix(&root.to_string_lossy());
     let branch = git_branch(&root).await;
     let scheme = workspace::expo_scheme(&root).await;
@@ -689,5 +699,53 @@ async fn resize_terminal(
         .map_err(error)?
         .resize(size)
         .map_err(error)?;
+    ok()
+}
+
+async fn editor_open(
+    State(app): State<Shared>,
+    Json(input): Json<editor::OpenDocInput>,
+) -> Api<editor::AnalysisPayload> {
+    Ok(Json(app.editor.open_doc(input).await?))
+}
+
+async fn editor_delta(
+    State(app): State<Shared>,
+    Json(input): Json<editor::DeltaInput>,
+) -> Api<editor::AnalysisPayload> {
+    Ok(Json(app.editor.apply_delta(input).await?))
+}
+
+async fn editor_completions(
+    State(app): State<Shared>,
+    Json(input): Json<editor::CursorQueryInput>,
+) -> Api<editor::CompletionsResponse> {
+    Ok(Json(app.editor.completions(input).await?))
+}
+
+async fn editor_quickinfo(
+    State(app): State<Shared>,
+    Json(input): Json<editor::CursorQueryInput>,
+) -> Api<editor::QuickInfoResponse> {
+    Ok(Json(app.editor.quickinfo(input).await?))
+}
+
+async fn editor_definition(
+    State(app): State<Shared>,
+    Json(input): Json<editor::CursorQueryInput>,
+) -> Api<editor::DefinitionResponse> {
+    Ok(Json(app.editor.definition(input).await?))
+}
+
+#[derive(Deserialize)]
+struct CloseDocInput {
+    path: String,
+}
+
+async fn editor_close(
+    State(app): State<Shared>,
+    Json(input): Json<CloseDocInput>,
+) -> Api<Value> {
+    app.editor.close_doc(&input.path).await;
     ok()
 }

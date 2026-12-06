@@ -25,3 +25,11 @@ dist-ssr
 
 /core-server/target/
 /build-native/
+/ui-swing/out/
+/ui-swing/target/
+/nativecore-engine/build/
+/.gradle/
+/build/
+/build-*/
+/release/
+/nativecore-engine/build-*/

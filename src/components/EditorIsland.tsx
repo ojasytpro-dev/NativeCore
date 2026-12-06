@@ -461,7 +461,7 @@ export const EditorIsland: React.FC<EditorIslandProps> = ({
 
       {/* Breadcrumbs */}
       {activeTab && (
-        <div className="flex h-[24px] shrink-0 items-center gap-0.5 border-b border-raised px-2 text-[11px] text-secondary">
+        <div className="flex h-[26px] shrink-0 items-center gap-0.5 border-b border-stroke/60 bg-editor px-3 text-[11.5px] text-secondary">
           {breadcrumbs.map((segment, idx) => {
             const isLast = idx === breadcrumbs.length - 1;
             return (
@@ -473,7 +473,7 @@ export const EditorIsland: React.FC<EditorIslandProps> = ({
               </React.Fragment>
             );
           })}
-          {symbols.length > 0 && <><ChevronRight size={12} /><WorkspaceDropdown align="left" label="File symbols" trigger="Symbols">
+          {symbols.length > 0 && <><ChevronRight size={12} className="text-dim" /><WorkspaceDropdown align="left" label="File symbols" trigger={<span className="inline-flex items-center gap-1"><Braces className="size-3 text-accent" />Symbols</span>}>
             {(close) => symbols.map((symbol) => <button key={symbol.name + ':' + symbol.line} type="button" onClick={() => { close(); onSelectSymbol(symbol); }}>{symbol.name}</button>)}
           </WorkspaceDropdown></>}
         </div>
@@ -504,15 +504,28 @@ export const EditorIsland: React.FC<EditorIslandProps> = ({
         ) : (
           <div className="workbench-empty editor-empty">
             <div className="editor-welcome">
-              <img className="nativecore-logo" src="/nativecore.svg" width={52} height={52} alt="" />
-              <h2>Open a file to start editing</h2>
-              <button type="button" className="editor-welcome-primary" onClick={() => onOpenSearch('files')}>
-                <Search size={15} aria-hidden /> Find a file <kbd>Ctrl+Shift+N</kbd>
-              </button>
-              <div className="editor-welcome-links">
-                <button type="button" onClick={() => onOpenSearch('all')}>Commands <kbd>Ctrl+K</kbd></button>
-                <button type="button" onClick={() => onOpenSearch('recent')}>Recent files <kbd>Ctrl+E</kbd></button>
-                <button type="button" onClick={onOpenNavigation}>Project tree</button>
+              <img className="nativecore-logo opacity-85" src="/nativecore.svg" width={48} height={48} alt="" />
+              <div className="text-center">
+                <h2>No files are open</h2>
+                <p className="mt-1 text-[12px] text-secondary">Jump to any file or command to start coding</p>
+              </div>
+              <div className="editor-shortcut-grid">
+                <button type="button" className="editor-shortcut-row" onClick={() => onOpenSearch('files')}>
+                  <span className="inline-flex items-center gap-2"><Search size={14} className="text-accent" /> Find File</span>
+                  <kbd>Ctrl+Shift+N</kbd>
+                </button>
+                <button type="button" className="editor-shortcut-row" onClick={() => onOpenSearch('all')}>
+                  <span className="inline-flex items-center gap-2"><Search size={14} className="text-accent" /> Search Everywhere</span>
+                  <kbd>Ctrl+K</kbd>
+                </button>
+                <button type="button" className="editor-shortcut-row" onClick={() => onOpenSearch('recent')}>
+                  <span className="inline-flex items-center gap-2"><History size={14} className="text-icon" /> Recent Files</span>
+                  <kbd>Ctrl+E</kbd>
+                </button>
+                <button type="button" className="editor-shortcut-row" onClick={onOpenNavigation}>
+                  <span className="inline-flex items-center gap-2"><FolderTree size={14} className="text-icon" /> Project Tree</span>
+                  <kbd>Alt+1</kbd>
+                </button>
               </div>
             </div>
           </div>
