@@ -69,7 +69,7 @@ public final class ExplorerIsland extends IslandCard {
         // 32px Header with flat 1px #2B2D30 divider
         JPanel header = new JPanel(new BorderLayout());
         header.setOpaque(false);
-        header.setPreferredSize(new Dimension(1, 32));
+        header.setPreferredSize(new Dimension(1, 34));
         header.setBorder(new EmptyBorder(0, 10, 0, 6));
         headerTitle.setFont(NativeCoreTheme.UI_SEMIBOLD);
         headerTitle.setForeground(NativeCoreTheme.TEXT);
@@ -127,7 +127,7 @@ public final class ExplorerIsland extends IslandCard {
         tree.setBackground(NativeCoreTheme.ISLAND);
         tree.setForeground(NativeCoreTheme.TEXT);
         tree.setFont(NativeCoreTheme.UI.deriveFont(13f));
-        tree.setBorder(new EmptyBorder(4, 4, 4, 4));
+        tree.setBorder(new EmptyBorder(6, 6, 8, 6));
         tree.putClientProperty("JTree.lineStyle", "None");
         tree.clearSelection();
         tree.setCellRenderer(new DefaultTreeCellRenderer() {
@@ -152,7 +152,7 @@ public final class ExplorerIsland extends IslandCard {
                         lbl.setForeground(Color.WHITE);
                     } else if (isDir) {
                         lbl.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(12.6f));
-                        lbl.setForeground(Color.decode("#D1D5DB"));
+                        lbl.setForeground(NativeCoreTheme.TEXT);
                     } else {
                         lbl.setFont(NativeCoreTheme.UI);
                         lbl.setForeground(NativeCoreTheme.ICON_DEFAULT);

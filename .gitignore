@@ -30,6 +30,8 @@ dist-ssr
 /nativecore-engine/build/
 /.gradle/
 /build/
+/.intellijPlatform/
+/ide-platform/build/
 /build-*/
 /release/
 /nativecore-engine/build-*/

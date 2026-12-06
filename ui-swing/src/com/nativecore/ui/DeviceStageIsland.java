@@ -36,8 +36,8 @@ public final class DeviceStageIsland extends IslandCard {
 
     private static final Color OLED_SCREEN = Color.decode("#141518");
     private static final Color VIEWPORT_BEZEL = Color.decode("#393B40");
-    private static final Color IDLE_MUTED = Color.decode("#5C6270");
-    private static final Color HEADER_MUTED = Color.decode("#6B7280");
+    private static final Color IDLE_MUTED = NativeCoreTheme.DIM;
+    private static final Color HEADER_MUTED = NativeCoreTheme.MUTED;
 
     private final Runnable onConnect;
     private final Runnable onDemo;
@@ -155,7 +155,7 @@ public final class DeviceStageIsland extends IslandCard {
         // Single 32px Island Header with quick-action toolbar buttons and flat 1px #2B2D30 divider
         JPanel header = new JPanel(new BorderLayout(8, 0));
         header.setOpaque(false);
-        header.setPreferredSize(new Dimension(1, 32));
+        header.setPreferredSize(new Dimension(1, 34));
         header.setBorder(new EmptyBorder(0, 10, 0, 6));
 
         JPanel headerLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 6));
@@ -186,7 +186,7 @@ public final class DeviceStageIsland extends IslandCard {
         deviceNameLabel.addPropertyChangeListener("text", e -> syncPicker.run());
         syncPicker.run();
         devicePicker.addActionListener(e -> showDeviceMenu(devicePicker));
-        header.add(devicePicker, BorderLayout.CENTER);
+
 
         JPanel headerActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 3));
         headerActions.setOpaque(false);
@@ -231,10 +231,31 @@ public final class DeviceStageIsland extends IslandCard {
         JPanel chrome = new JPanel(new BorderLayout());
         chrome.setOpaque(false);
         chrome.add(header, BorderLayout.NORTH);
-        chrome.add(headerActions, BorderLayout.SOUTH);
+        JPanel deviceBar = new JPanel(new BorderLayout(6, 0));
+        deviceBar.setOpaque(false);
+        deviceBar.setBorder(new EmptyBorder(0, 10, 6, 8));
+        devicePicker.setPreferredSize(new Dimension(1, 28));
+        devicePicker.setBackground(NativeCoreTheme.ELEVATED);
+        devicePicker.setForeground(NativeCoreTheme.TEXT);
+        devicePicker.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        deviceBar.add(devicePicker);
+        JPanel connection = new JPanel(new FlowLayout(FlowLayout.RIGHT, 3, 0));
+        connection.setOpaque(false);
+        headerActions.remove(connectAdbBtn);
+        headerActions.remove(disconnectBtn);
+        connection.add(connectAdbBtn);
+        connection.add(disconnectBtn);
+        deviceBar.add(connection, BorderLayout.EAST);
+        chrome.add(deviceBar, BorderLayout.SOUTH);
         add(chrome, BorderLayout.NORTH);
         add(canvas, BorderLayout.CENTER);
-        add(inspectorDrawer, BorderLayout.SOUTH);
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setOpaque(false);
+        headerActions.setPreferredSize(new Dimension(1, 32));
+        headerActions.setLayout(new FlowLayout(FlowLayout.CENTER, 9, 5));
+        footer.add(headerActions, BorderLayout.SOUTH);
+        footer.add(inspectorDrawer, BorderLayout.CENTER);
+        add(footer, BorderLayout.SOUTH);
 
         setStatus(StageState.OFFLINE, "Offline");
     }

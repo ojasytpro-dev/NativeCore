@@ -21,7 +21,7 @@ public final class ToolRail extends JPanel {
     }
 
     public void addAction(String iconResource, String tooltip, Runnable onClick) {
-        JButton btn = NativeCoreTheme.iconButton(iconResource, 19, tooltip, new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED_HOVER, onClick);
+        JButton btn = NativeCoreTheme.iconButton(iconResource, 16, tooltip, new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED_HOVER, onClick);
         btn.setPreferredSize(new Dimension(32, 32));
         btn.setMaximumSize(new Dimension(32, 32));
         btn.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -52,9 +52,9 @@ public final class ToolRail extends JPanel {
         private float hover;
 
         RailToggle(String resource, String tooltip, boolean selected, Runnable onClick) {
-            super(NativeCoreTheme.svg(resource, 19, NativeCoreTheme.ICON_DEFAULT), selected);
-            this.normalIcon = NativeCoreTheme.svg(resource, 19, NativeCoreTheme.ICON_DEFAULT);
-            this.activeIcon = NativeCoreTheme.svg(resource, 19, Color.WHITE);
+            super(NativeCoreTheme.svg(resource, 16, NativeCoreTheme.ICON_DEFAULT), selected);
+            this.normalIcon = NativeCoreTheme.svg(resource, 16, NativeCoreTheme.ICON_DEFAULT);
+            this.activeIcon = NativeCoreTheme.svg(resource, 16, NativeCoreTheme.FOCUS_BLUE);
             setIcon(selected ? activeIcon : normalIcon);
             setToolTipText(tooltip);
             setFocusPainted(false);
@@ -87,7 +87,7 @@ public final class ToolRail extends JPanel {
                 g.setColor(isSelected()
                     ? NativeCoreTheme.TOOL_SELECTED_BG
                     : NativeCoreTheme.blend(new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED_HOVER, hover));
-                g.fillRoundRect(1, 1, getWidth() - 2, getHeight() - 2, 14, 14);
+                g.fillRoundRect(1, 1, getWidth() - 2, getHeight() - 2, 12, 12);
                 g.dispose();
             }
             super.paintComponent(graphics);

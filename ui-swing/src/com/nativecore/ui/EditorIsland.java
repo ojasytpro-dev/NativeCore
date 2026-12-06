@@ -79,12 +79,13 @@ public final class EditorIsland extends IslandCard {
 
             scroll = new RTextScrollPane(text);
             NativeCoreTheme.styleScrollPane(scroll);
+            scroll.getViewport().setBackground(NativeCoreTheme.CODE);
 
             Gutter gutter = scroll.getGutter();
-            gutter.setBackground(NativeCoreTheme.ISLAND);
+            gutter.setBackground(NativeCoreTheme.CODE);
             gutter.setLineNumberColor(NativeCoreTheme.GUTTER);
-            gutter.setCurrentLineNumberColor(NativeCoreTheme.TEXT);
-            gutter.setBorderColor(NativeCoreTheme.ISLAND);
+            gutter.setCurrentLineNumberColor(NativeCoreTheme.GUTTER_ACTIVE);
+            gutter.setBorderColor(NativeCoreTheme.CODE);
             gutter.setIconRowHeaderEnabled(true);
             gutter.setIconRowHeaderInheritsGutterBackground(true);
             gutter.setFoldIndicatorEnabled(true);
@@ -92,7 +93,7 @@ public final class EditorIsland extends IslandCard {
             gutter.setExpandedFoldRenderStrategy(ExpandedFoldRenderStrategy.ALWAYS);
             gutter.setFoldIndicatorForeground(NativeCoreTheme.GUTTER);
             gutter.setFoldIndicatorArmedForeground(NativeCoreTheme.ICON_DEFAULT);
-            gutter.setFoldBackground(NativeCoreTheme.ISLAND);
+            gutter.setFoldBackground(NativeCoreTheme.CODE);
             gutter.setArmedFoldBackground(NativeCoreTheme.ELEVATED);
 
             applyPrefs(prefs);
@@ -146,7 +147,7 @@ public final class EditorIsland extends IslandCard {
         }
 
         void applyPrefs(Overlays.EditorPrefs prefs) {
-            float sz = prefs.fontSize() == 14 ? 14.5f : (float) prefs.fontSize();
+            float sz = prefs.fontSize();
             Font font = NativeCoreTheme.MONO.deriveFont(sz);
             text.setFont(font);
             text.setTabSize(prefs.tabSize());
@@ -197,7 +198,7 @@ public final class EditorIsland extends IslandCard {
                 if (lexeme != null && !lexeme.isEmpty()) {
                     Token next = t.getNextToken();
                     while (next != null && next.isWhitespace()) next = next.getNextToken();
-                    if (next != null && "(".equals(next.getLexeme())) return NativeCoreTheme.SYN_FUNCTION;
+                    if (next != null && "(".equals(next.getLexeme())) return NativeCoreTheme.CODE_TEXT;
                     if (Character.isUpperCase(lexeme.charAt(0))) return NativeCoreTheme.SYN_TYPE;
                 }
             }
@@ -277,7 +278,7 @@ public final class EditorIsland extends IslandCard {
     private String lastDiagMsg = "";
     private Consumer<List<RnCodeIntel.InspectedNode>> onTreeParsed = nodes -> { };
 
-    private Overlays.EditorPrefs prefs = new Overlays.EditorPrefs(14, 2, true, false, true);
+    private Overlays.EditorPrefs prefs = new Overlays.EditorPrefs(13, 2, true, false, true);
     private Tab activeTab;
     private String workspaceName = "NativeCore";
     private Path workspaceRoot;
@@ -286,22 +287,24 @@ public final class EditorIsland extends IslandCard {
     private BiConsumer<String, Integer> onGoToDefinition = (p, l) -> { };
     private Consumer<String> onTabSelected = p -> { };
     private Runnable caretChanged = () -> { };
-    private Runnable openFolderAction = () -> { };
-    private Runnable newExpoAppAction = () -> { };
-    private Runnable cloneRepoAction = () -> { };
-    private Consumer<Path> openRecentAction = p -> { };
-    private final JPanel recentListPanel = new JPanel();
+
+    private Runnable searchAction = () -> { };
+
+
+
+
 
     public EditorIsland() {
         super(new BorderLayout());
-        setMinimumSize(new Dimension(360, 180));
+        setMinimumSize(new Dimension(300, 180));
+        setBackground(NativeCoreTheme.CODE);
 
         // 35px JetBrains Islands Tab Strip merged seamlessly with 24px Breadcrumb Bar on #1E1F22
         tabStrip.setOpaque(false);
         tabStrip.setBorder(new EmptyBorder(0, 6, 0, 6));
         JScrollPane tabScroll = new JScrollPane(tabStrip, JScrollPane.VERTICAL_SCROLLBAR_NEVER, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
         NativeCoreTheme.styleScrollPane(tabScroll);
-        tabScroll.setPreferredSize(new Dimension(1, 35));
+        tabScroll.setPreferredSize(new Dimension(1, NativeCoreTheme.uiInt("TabbedPane", "tabHeight")));
         tabScroll.getHorizontalScrollBar().setPreferredSize(new Dimension(0, 0));
 
         JPanel rightIcons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 3));
@@ -325,7 +328,7 @@ public final class EditorIsland extends IslandCard {
             new EmptyBorder(4, 14, 4, 12)
         ));
         diagMessage.setFont(NativeCoreTheme.UI.deriveFont(12f));
-        diagMessage.setForeground(Color.decode("#FCA5A5"));
+        diagMessage.setForeground(NativeCoreTheme.ROSE);
         diagFixBtn.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(11.5f));
         diagFixBtn.setForeground(Color.WHITE);
         diagFixBtn.setBackground(NativeCoreTheme.ACCENT);
@@ -341,6 +344,7 @@ public final class EditorIsland extends IslandCard {
         JPanel northWrap = new JPanel(new BorderLayout());
         northWrap.setOpaque(false);
         northWrap.add(tabRow, BorderLayout.NORTH);
+        northWrap.add(breadcrumbBar, BorderLayout.SOUTH);
 
         JPanel belowChrome = new JPanel(new BorderLayout());
         belowChrome.setOpaque(false);
@@ -370,37 +374,7 @@ public final class EditorIsland extends IslandCard {
 
     public void setBridge(BackendBridge bridge) { this.bridge = bridge; }
 
-    JComponent breadcrumbs() { return breadcrumbBar; }
-
-    public void setWelcomeActions(
-        Runnable onOpenFolder,
-        Runnable onNewExpoApp,
-        Runnable onCloneRepo,
-        Consumer<Path> onOpenRecent
-    ) {
-        this.openFolderAction = onOpenFolder;
-        this.newExpoAppAction = onNewExpoApp;
-        this.cloneRepoAction = onCloneRepo;
-        this.openRecentAction = onOpenRecent;
-    }
-
-    public void setRecentWorkspaces(List<Path> paths) {
-        recentListPanel.removeAll();
-        if (paths == null || paths.isEmpty()) {
-            JLabel none = new JLabel("No recent React Native workspaces yet");
-            none.setFont(NativeCoreTheme.UI.deriveFont(12f));
-            none.setForeground(NativeCoreTheme.DIM);
-            recentListPanel.add(none);
-        } else {
-            for (Path p : paths) {
-                String name = p.getFileName() == null ? p.toString() : p.getFileName().toString();
-                recentListPanel.add(recentRow(name, p.toString(), () -> openRecentAction.accept(p)));
-                recentListPanel.add(Box.createVerticalStrut(4));
-            }
-        }
-        recentListPanel.revalidate();
-        recentListPanel.repaint();
-    }
+    public void setSearchAction(Runnable action) { searchAction = action; }
 
     public List<String> openTabPaths() {
         List<String> paths = new ArrayList<>();
@@ -1255,106 +1229,52 @@ public final class EditorIsland extends IslandCard {
 
     private JPanel buildEmptyState() {
         JPanel container = new JPanel(new GridBagLayout());
-        container.setBackground(NativeCoreTheme.ISLAND);
+        container.setBackground(NativeCoreTheme.CODE);
         JPanel stack = new JPanel();
-        stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
         stack.setOpaque(false);
-
-        JLabel logo = new JLabel(new NativeCoreLogo(48));
-        logo.setAlignmentX(Component.CENTER_ALIGNMENT);
-        stack.add(logo);
-        stack.add(Box.createVerticalStrut(12));
-
-        JLabel title = new JLabel("Welcome to NativeCore");
-        title.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(18f));
-        title.setForeground(NativeCoreTheme.TEXT);
-        title.setAlignmentX(Component.CENTER_ALIGNMENT);
-        stack.add(title);
-        stack.add(Box.createVerticalStrut(4));
-
-        JLabel sub = new JLabel("Native React Native & Expo Workbench");
-        sub.setFont(NativeCoreTheme.UI.deriveFont(12.5f));
-        sub.setForeground(NativeCoreTheme.DIM);
-        sub.setAlignmentX(Component.CENTER_ALIGNMENT);
-        stack.add(sub);
+        stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
+        JLabel mark = new JLabel(new NativeCoreLogo(44));
+        mark.setAlignmentX(CENTER_ALIGNMENT);
+        stack.add(mark);
         stack.add(Box.createVerticalStrut(18));
-
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
-        buttons.setOpaque(false);
-        buttons.add(NativeCoreTheme.pillButton(
-            "Open Folder",
-            NativeCoreTheme.svg("icons/folder-open.svg", 14, Color.WHITE),
-            NativeCoreTheme.ACCENT, NativeCoreTheme.ACCENT_HOVER,
-            Color.WHITE, NativeCoreTheme.UI_SEMIBOLD.deriveFont(12.5f),
-            () -> openFolderAction.run()
-        ));
-        buttons.add(NativeCoreTheme.pillButton(
-            "New Expo App",
-            NativeCoreTheme.svg("icons/package.svg", 14, NativeCoreTheme.EMERALD),
-            NativeCoreTheme.ELEVATED, NativeCoreTheme.ELEVATED_HOVER,
-            NativeCoreTheme.TEXT, NativeCoreTheme.UI_SEMIBOLD.deriveFont(12.5f),
-            () -> newExpoAppAction.run()
-        ));
-        buttons.add(NativeCoreTheme.pillButton(
-            "Clone Git Repo",
-            NativeCoreTheme.svg("icons/git-branch.svg", 14, NativeCoreTheme.CYAN),
-            NativeCoreTheme.ELEVATED, NativeCoreTheme.ELEVATED_HOVER,
-            NativeCoreTheme.TEXT, NativeCoreTheme.UI_SEMIBOLD.deriveFont(12.5f),
-            () -> cloneRepoAction.run()
-        ));
-        buttons.setAlignmentX(Component.CENTER_ALIGNMENT);
-        stack.add(buttons);
-        stack.add(Box.createVerticalStrut(20));
-
-        JLabel recentTitle = new JLabel("Recent Workspaces");
-        recentTitle.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(12f));
-        recentTitle.setForeground(NativeCoreTheme.MUTED);
-        recentTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
-        stack.add(recentTitle);
+        JLabel title = new JLabel("Ready when you are");
+        title.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(20f));
+        title.setForeground(NativeCoreTheme.TEXT);
+        title.setAlignmentX(CENTER_ALIGNMENT);
+        stack.add(title);
         stack.add(Box.createVerticalStrut(8));
-
-        recentListPanel.setLayout(new BoxLayout(recentListPanel, BoxLayout.Y_AXIS));
-        recentListPanel.setOpaque(false);
-        recentListPanel.setMaximumSize(new Dimension(420, 150));
-        recentListPanel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        stack.add(recentListPanel);
-
+        JLabel hint = new JLabel("Open a file from Project to get started.");
+        hint.setFont(NativeCoreTheme.UI.deriveFont(12f));
+        hint.setForeground(NativeCoreTheme.MUTED);
+        hint.setAlignmentX(CENTER_ALIGNMENT);
+        stack.add(hint);
+        stack.add(Box.createVerticalStrut(26));
+        JButton search = NativeCoreTheme.pillButton("Search files", NativeCoreTheme.svg("icons/search.svg", 14, Color.WHITE),
+            NativeCoreTheme.ACCENT, NativeCoreTheme.ACCENT_HOVER, Color.WHITE, NativeCoreTheme.UI_SEMIBOLD,
+            () -> searchAction.run());
+        search.setAlignmentX(CENTER_ALIGNMENT);
+        stack.add(search);
+        stack.add(Box.createVerticalStrut(28));
+        for (String[] shortcut : new String[][] {
+            {"Search files and actions", "Ctrl+K"}, {"Project explorer", "Alt+1"},
+            {"Open terminal", "Alt+F12"}, {"Run on Android", "Shift+F10"}
+        }) {
+            JPanel row = new JPanel(new BorderLayout(24, 0));
+            row.setOpaque(false);
+            row.setMaximumSize(new Dimension(286, 29));
+            row.setPreferredSize(new Dimension(286, 29));
+            JLabel action = new JLabel(shortcut[0]);
+            action.setFont(NativeCoreTheme.UI.deriveFont(11.5f));
+            action.setForeground(NativeCoreTheme.DIM);
+            JLabel keys = new JLabel(shortcut[1]);
+            keys.setFont(NativeCoreTheme.MONO.deriveFont(10.5f));
+            keys.setForeground(NativeCoreTheme.MUTED);
+            row.add(action, BorderLayout.WEST);
+            row.add(keys, BorderLayout.EAST);
+            stack.add(row);
+        }
         container.add(stack);
         return container;
-    }
-
-    private static JPanel recentRow(String name, String fullPath, Runnable action) {
-        final float[] hover = {0f};
-        JPanel row = new JPanel(new BorderLayout(12, 0)) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = (Graphics2D) graphics.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(NativeCoreTheme.blend(NativeCoreTheme.ELEVATED, NativeCoreTheme.ELEVATED_HOVER, hover[0]));
-                g.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
-                g.dispose();
-            }
-        };
-        row.setOpaque(false);
-        row.setBorder(new EmptyBorder(6, 12, 6, 12));
-        row.setMaximumSize(new Dimension(420, 32));
-        row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        NativeCoreTheme.HoverFade anim = new NativeCoreTheme.HoverFade(row, p -> hover[0] = p);
-        row.addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) { anim.setHovered(true); }
-            @Override public void mouseExited(MouseEvent e) { anim.setHovered(false); }
-            @Override public void mouseClicked(MouseEvent e) { action.run(); }
-        });
-        JLabel left = new JLabel(name, NativeCoreTheme.svg("icons/folder.svg", 14, NativeCoreTheme.CYAN), SwingConstants.LEFT);
-        left.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(12.5f));
-        left.setForeground(NativeCoreTheme.TEXT);
-        left.setIconTextGap(8);
-        row.add(left, BorderLayout.WEST);
-
-        JLabel pathLbl = new JLabel(fullPath);
-        pathLbl.setFont(NativeCoreTheme.MONO.deriveFont(11f));
-        pathLbl.setForeground(NativeCoreTheme.DIM);
-        row.add(pathLbl, BorderLayout.EAST);
-        return row;
     }
 
     private final class TabChip extends JPanel {
@@ -1368,7 +1288,7 @@ public final class EditorIsland extends IslandCard {
             super(new BorderLayout(8, 0));
             this.tab = tab;
             setOpaque(false);
-            setPreferredSize(new Dimension(1, 35));
+            setPreferredSize(new Dimension(1, NativeCoreTheme.uiInt("TabbedPane", "tabHeight")));
             setBorder(new EmptyBorder(0, 10, 0, 8));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
@@ -1455,36 +1375,16 @@ public final class EditorIsland extends IslandCard {
         private void updateSize() {
             FontMetrics fm = label.getFontMetrics(NativeCoreTheme.UI_SEMIBOLD.deriveFont(13f));
             int w = 10 + 18 + 7 + fm.stringWidth(label.getText()) + 8 + 18 + 10;
-            setPreferredSize(new Dimension(Math.max(112, w), 35));
+            setPreferredSize(new Dimension(Math.max(112, w), NativeCoreTheme.uiInt("TabbedPane", "tabHeight")));
             revalidate();
             repaint();
         }
 
         @Override protected void paintComponent(Graphics graphics) {
-            boolean active = activeTab == tab;
-            Font targetFont = active ? NativeCoreTheme.UI_SEMIBOLD.deriveFont(13f) : NativeCoreTheme.UI.deriveFont(13f);
-            if (!targetFont.equals(label.getFont())) label.setFont(targetFont);
-            label.setForeground(active ? Color.WHITE : NativeCoreTheme.ICON_DEFAULT);
-            Graphics2D g = (Graphics2D) graphics.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            int pillY = (getHeight() - 26) / 2;
-            if (active) {
-                g.setColor(NativeCoreTheme.TAB_ACTIVE_BG);
-                g.fillRoundRect(1, pillY, getWidth() - 2, 26, 16, 16);
-                g.setColor(NativeCoreTheme.ACCENT);
-                g.fill(new java.awt.geom.Rectangle2D.Float(8, pillY + 23.5f, Math.max(0, getWidth() - 16), 2.5f));
-            } else if (hover > 0.01f) {
-                g.setColor(NativeCoreTheme.blend(new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED_HOVER, hover));
-                g.fillRoundRect(1, pillY, getWidth() - 2, 26, 10, 10);
-            } else {
-                int idx = order.indexOf(tab);
-                boolean prevSelected = idx > 0 && order.get(idx - 1) == activeTab;
-                if (idx > 0 && !prevSelected) {
-                    g.setColor(NativeCoreTheme.HAIRLINE);
-                    g.fillRect(0, pillY + 5, 1, 16);
-                }
-            }
-            g.dispose();
+            boolean selected = activeTab == tab;
+            label.setForeground(selected ? NativeCoreTheme.TEXT : NativeCoreTheme.MUTED);
+            IslandsTabPainter.paint(graphics, getWidth(), getHeight(), selected,
+                NativeCoreTheme.isWindowFocused(), hover > 0.01f);
         }
     }
 }

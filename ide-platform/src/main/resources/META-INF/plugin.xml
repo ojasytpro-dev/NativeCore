@@ -1,0 +1,48 @@
+<idea-plugin>
+    <id>dev.nativecore.ide</id>
+    <name>NativeCore</name>
+    <vendor>NativeCore</vendor>
+    <description>React Native and Expo development with the NativeCore Rust engine and native Android device bridge.</description>
+    <depends>com.intellij.modules.platform</depends>
+    <depends>org.jetbrains.plugins.textmate</depends>
+    <depends>com.redhat.devtools.lsp4ij</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Running Devices" anchor="right" icon="icons/smartphone.svg"
+                    factoryClass="dev.nativecore.ide.DeviceToolWindowFactory"/>
+        <toolWindow id="NativeCore Console" anchor="bottom" icon="icons/terminal.svg"
+                    factoryClass="dev.nativecore.ide.ConsoleToolWindowFactory"/>
+        <toolWindow id="Expo Routes" anchor="left" icon="icons/route-screen.svg"
+                    factoryClass="dev.nativecore.ide.RoutesToolWindowFactory"/>
+        <notificationGroup id="NativeCore" displayType="BALLOON"/>
+        <appStarter id="nativecoreCheck" implementation="dev.nativecore.ide.NativeCoreCheckStarter"/>
+    </extensions>
+
+    <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
+        <server id="nativecore.typescript" name="NativeCore React Native &amp; Expo"
+                factoryClass="dev.nativecore.ide.NativeCoreLanguageServerFactory" singleton="false">
+            <description>TypeScript project intelligence and React Native completions supplied by the local NativeCore Rust engine.</description>
+        </server>
+        <fileNamePatternMapping patterns="*.ts" languageId="typescript" serverId="nativecore.typescript"/>
+        <fileNamePatternMapping patterns="*.tsx" languageId="typescriptreact" serverId="nativecore.typescript"/>
+        <fileNamePatternMapping patterns="*.js;*.mjs;*.cjs" languageId="javascript" serverId="nativecore.typescript"/>
+        <fileNamePatternMapping patterns="*.jsx" languageId="javascriptreact" serverId="nativecore.typescript"/>
+    </extensions>
+
+    <actions>
+        <group id="NativeCore.Menu" text="NativeCore" popup="true">
+            <add-to-group group-id="MainMenu" anchor="before" relative-to-action="HelpMenu"/>
+            <action id="NativeCore.StartMetro" class="dev.nativecore.ide.NativeCoreActions$StartMetro" text="Start Metro"/>
+            <action id="NativeCore.StopMetro" class="dev.nativecore.ide.NativeCoreActions$StopMetro" text="Stop Metro"/>
+            <action id="NativeCore.RunAndroid" class="dev.nativecore.ide.NativeCoreActions$RunAndroid" text="Run Android"/>
+            <action id="NativeCore.Reload" class="dev.nativecore.ide.NativeCoreActions$Reload" text="Reload JavaScript"/>
+            <separator/>
+            <action id="NativeCore.ClearCache" class="dev.nativecore.ide.NativeCoreActions$ClearCache" text="Restart Metro with Clean Cache"/>
+            <action id="NativeCore.Doctor" class="dev.nativecore.ide.NativeCoreActions$Doctor" text="Expo Doctor"/>
+            <action id="NativeCore.DevMenu" class="dev.nativecore.ide.NativeCoreActions$DevMenu" text="Android Dev Menu"/>
+            <separator/>
+            <action id="NativeCore.ShowDevices" class="dev.nativecore.ide.NativeCoreActions$ShowDevices" text="Running Devices"/>
+            <action id="NativeCore.ShowConsole" class="dev.nativecore.ide.NativeCoreActions$ShowConsole" text="Metro, Logcat and Terminal"/>
+        </group>
+    </actions>
+</idea-plugin>

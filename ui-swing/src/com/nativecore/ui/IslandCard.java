@@ -27,12 +27,11 @@ public class IslandCard extends JPanel {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         Shape originalClip = g.getClip();
         g.clip(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), ARC, ARC));
-        super.paintChildren(g);
-
         if (!NativeCoreTheme.isWindowFocused()) {
-            g.setColor(new Color(0x26, 0x28, 0x2E, 22));
-            g.fillRect(0, 0, getWidth(), getHeight());
+            g.setComposite(AlphaComposite.SrcOver.derive(NativeCoreTheme.uiFloat("Island", "inactiveAlpha")));
         }
+        super.paintChildren(g);
+        g.setComposite(AlphaComposite.SrcOver);
         g.setClip(originalClip);
         g.setColor(NativeCoreTheme.ISLAND_BORDER);
         g.setStroke(new BasicStroke(1f));

@@ -1,0 +1,13 @@
+<component xmlns="http://jetbrains.org/intellij/schema/application-info">
+    <version major="__MAJOR__" minor="__MINOR__" micro="__PATCH__" full="{0}.{1}.{2}"/>
+    <company name="NativeCore" url="https://github.com/ojasytpro-dev/NativeCore"/>
+    <build number="IC-__BUILD__" date="__BUILD_DATE__" majorReleaseDate="20250731"/>
+    <icon svg="/nativecore.svg" svg-small="/nativecore.svg"/>
+    <icon-eap svg="/nativecore.svg" svg-small="/nativecore.svg"/>
+    <names product="NativeCore" fullname="NativeCore" script="nativecore" motto="React Native &amp; Expo Studio"/>
+    <essential-plugin>com.intellij.java</essential-plugin>
+    <essential-plugin>com.intellij.java.ide</essential-plugin>
+    <essential-plugin>com.intellij.modules.json</essential-plugin>
+    <essential-plugin>dev.nativecore.ide</essential-plugin>
+    <essential-plugin>com.redhat.devtools.lsp4ij</essential-plugin>
+</component>

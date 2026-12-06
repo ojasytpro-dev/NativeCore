@@ -1,11 +1,10 @@
 plugins {
     java
-    application
     id("com.google.protobuf") version "0.9.5"
 }
 
 group = "dev.nativecore"
-version = "0.3.0"
+version = providers.gradleProperty("nativecore.version").getOrElse("0.3.1")
 
 java {
     sourceCompatibility = JavaVersion.VERSION_21
@@ -48,19 +47,23 @@ tasks.processResources {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
-application {
-    mainClass.set("nativecore.NativeCoreApp")
-    applicationDefaultJvmArgs = listOf(
-        "--enable-native-access=ALL-UNNAMED",
-        "-Dnativecore.home=${projectDir.absolutePath}/ui-swing",
-        "-Dnativecore.engine=${projectDir.absolutePath}/core-server/target/release/core-server.exe",
-        "-Dnativecore.library=${projectDir.absolutePath}/nativecore-engine/build/libnativecore_engine.dll"
-    )
-}
-
 tasks.register<Sync>("stageWindows") {
     dependsOn(tasks.jar)
     into(layout.buildDirectory.dir("windows-input"))
     from(tasks.jar) { rename { "NativeCore.jar" } }
     from(configurations.runtimeClasspath)
 }
+
+tasks.register<Exec>("buildRustEngine") {
+    workingDir(projectDir)
+    commandLine("cargo", "build", "--release", "--locked", "--manifest-path", "core-server/Cargo.toml")
+    inputs.dir("core-server/src")
+    inputs.files("core-server/Cargo.toml", "core-server/Cargo.lock")
+    outputs.file("core-server/target/release/" + if (System.getProperty("os.name").startsWith("Windows")) "core-server.exe" else "core-server")
+}
+
+tasks.register("run") {
+    dependsOn(":ide-platform:runNativeCore")
+}
+
+tasks.named("build") { dependsOn(":ide-platform:buildPlugin") }

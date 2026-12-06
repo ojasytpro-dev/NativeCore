@@ -1,0 +1,45 @@
+package dev.nativecore.ide;
+
+import com.intellij.openapi.project.DumbAware;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.fileEditor.FileEditorManager;
+import com.intellij.openapi.editor.ScrollType;
+import com.intellij.openapi.wm.ToolWindow;
+import com.intellij.openapi.wm.ToolWindowFactory;
+import com.intellij.ui.content.ContentFactory;
+import com.nativecore.ui.DeviceStageIsland;
+import com.nativecore.ui.NativeCoreTheme;
+import org.jetbrains.annotations.NotNull;
+import java.awt.event.HierarchyEvent;
+
+public final class DeviceToolWindowFactory implements ToolWindowFactory, DumbAware {
+    @Override public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
+        NativeCoreTheme.initializeFonts();
+        NativeCoreProjectService session = NativeCoreProjectService.get(project);
+        DeviceStageIsland panel = new DeviceStageIsland(session::connect,
+            () -> session.run(bridge -> bridge.startDemo()),
+            () -> session.run(bridge -> bridge.stopStream()), session::refreshDevices,
+            () -> session.run(bridge -> bridge.reloadJs()),
+            () -> session.engine().thenAccept(bridge -> bridge.rotate()),
+            () -> session.engine().thenAccept(bridge -> bridge.devMenu()),
+            dark -> session.run(bridge -> bridge.action(dark ? "dark" : "light", session.serial())),
+            key -> session.engine().thenAccept(bridge -> { bridge.key(key, 0); bridge.key(key, 1); }),
+            (action, x, y) -> session.engine().thenAccept(bridge -> bridge.touch(action, x, y)),
+            telemetry -> { });
+        panel.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) panel.setWorkbenchActive(panel.isShowing());
+        });
+        panel.setOnInspectLine(line -> {
+            var editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
+            if (editor != null) {
+                int index = Math.max(0, Math.min(editor.getDocument().getLineCount() - 1, line - 1));
+                editor.getCaretModel().moveToOffset(editor.getDocument().getLineStartOffset(index));
+                editor.getScrollingModel().scrollToCaret(ScrollType.CENTER);
+            }
+        });
+        var content = ContentFactory.getInstance().createContent(panel, "", false);
+        content.setDisposer(() -> panel.setWorkbenchActive(false));
+        toolWindow.getContentManager().addContent(content);
+        session.attachDevices(panel);
+    }
+}

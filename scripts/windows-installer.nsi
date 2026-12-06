@@ -1,6 +1,8 @@
 Unicode true
 !include "MUI2.nsh"
 Name "NativeCore ${VERSION}"
+Icon "${__FILEDIR__}\..\ui-swing\resources\branding\nativecore.ico"
+UninstallIcon "${__FILEDIR__}\..\ui-swing\resources\branding\nativecore.ico"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\NativeCore"
 RequestExecutionLevel user
@@ -21,9 +23,10 @@ Section "NativeCore"
     SetOutPath "$INSTDIR"
     File /r "${APP_IMAGE}\*"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
-    CreateShortcut "$SMPROGRAMS\NativeCore.lnk" "$INSTDIR\NativeCore.exe"
+    CreateShortcut "$SMPROGRAMS\NativeCore.lnk" "$INSTDIR\bin\nativecore64.exe" "" "$INSTDIR\bin\nativecore.ico"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCoreSwing" "DisplayName" "NativeCore ${VERSION}"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCoreSwing" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCoreSwing" "DisplayIcon" "$INSTDIR\bin\nativecore.ico"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCoreSwing" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCoreSwing" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
     WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCoreSwing" "NoModify" 1

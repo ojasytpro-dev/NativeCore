@@ -1,5 +1,6 @@
 mod android;
 mod editor;
+mod lsp;
 mod process;
 mod stream;
 mod terminal;
@@ -129,6 +130,9 @@ impl Engine {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--lsp") {
+        return lsp::run().await;
+    }
     let parent = std::env::args()
         .nth(1)
         .and_then(|arg| arg.parse::<u32>().ok())

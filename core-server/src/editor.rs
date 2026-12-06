@@ -8,7 +8,7 @@ use std::{
     process::Stdio,
     sync::{
         Arc, Mutex as StdMutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -506,6 +506,7 @@ pub struct EditorEngine {
     docs: StdMutex<HashMap<String, DocState>>,
     ts: Mutex<Option<Arc<TsServerClient>>>,
     workspace_root: Mutex<Option<PathBuf>>,
+    closing: AtomicBool,
 }
 
 impl EditorEngine {
@@ -514,10 +515,12 @@ impl EditorEngine {
             docs: StdMutex::new(HashMap::new()),
             ts: Mutex::new(None),
             workspace_root: Mutex::new(None),
+            closing: AtomicBool::new(false),
         }
     }
 
     pub async fn set_workspace(&self, root: PathBuf) {
+        self.closing.store(false, Ordering::Release);
         {
             *self.workspace_root.lock().await = Some(root.clone());
             *self.ts.lock().await = None;
@@ -525,22 +528,25 @@ impl EditorEngine {
         if let Ok(mut docs) = self.docs.lock() {
             docs.clear();
         }
-        let client = TsServerClient::spawn(&root).await;
-        *self.ts.lock().await = client;
+        // TypeScript starts on the first document request. Device/Metro-only projects
+        // do not need a second language-service process beside the dedicated LSP.
     }
 
     async fn ensure_ts(&self) -> Option<Arc<TsServerClient>> {
-        if let Some(existing) = self.ts.lock().await.clone() {
-            return Some(existing);
+        if self.closing.load(Ordering::Acquire) { return None; }
+        let mut slot = self.ts.lock().await;
+        if let Some(existing) = slot.as_ref() {
+            let running = existing._child.lock().await.as_mut()
+                .is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+            if running { return Some(existing.clone()); }
+            *slot = None;
         }
         let root = self.workspace_root.lock().await.clone()?;
         let spawned = TsServerClient::spawn(&root).await;
-        if let Some(ref c) = spawned {
-            *self.ts.lock().await = Some(c.clone());
-        }
-        spawned
+        if self.closing.load(Ordering::Acquire) { return None; }
+        *slot = spawned;
+        slot.clone()
     }
-
     pub async fn open_doc(&self, input: OpenDocInput) -> Result<AnalysisPayload> {
         let key = normalize_rel(&input.path);
         let content_clone = input.content.clone();
@@ -569,6 +575,14 @@ impl EditorEngine {
     }
 
     pub async fn apply_delta(&self, input: DeltaInput) -> Result<AnalysisPayload> {
+        self.apply_delta_inner(input, true).await
+    }
+
+    pub async fn apply_lsp_delta(&self, input: DeltaInput) -> Result<AnalysisPayload> {
+        self.apply_delta_inner(input, false).await
+    }
+
+    async fn apply_delta_inner(&self, input: DeltaInput, semantic: bool) -> Result<AnalysisPayload> {
         let key = normalize_rel(&input.path);
         let revision = input.revision;
         let offset = input.offset;
@@ -589,7 +603,7 @@ impl EditorEngine {
 
         if let Some(ts) = self.ts.lock().await.clone() {
             ts.send_change(&key, &ts_delta).await;
-            if inserted.len() <= 2 || analysis.diagnostics.is_empty() {
+            if semantic && (inserted.len() <= 2 || analysis.diagnostics.is_empty()) {
                 let file = ts.abs_file(&key);
                 if let Ok(resp) = ts
                     .request("semanticDiagnosticsSync", json!({ "file": file }), 450)
@@ -612,6 +626,42 @@ impl EditorEngine {
         }
         if let Some(ts) = self.ts.lock().await.clone() {
             ts.close_file(&key).await;
+        }
+    }
+
+    pub async fn lsp_diagnostics(&self, path: &str, revision: u64) -> Result<AnalysisPayload> {
+        let key = normalize_rel(path);
+        let (mut analysis, content) = {
+            let docs = self.docs.lock().map_err(|_| "editor lock poisoned")?;
+            let doc = docs.get(&key).ok_or("Document not open")?;
+            if doc.revision != revision { return Err("Document changed".into()); }
+            (analyze_doc(doc, 0), doc.text_string())
+        };
+        analysis.revision = revision;
+        if let Some(ts) = self.ensure_ts().await {
+            ts.ensure_open(&key, &content).await;
+            let file = ts.abs_file(&key);
+            // The initial project graph can take several seconds. This background
+            // diagnostic request does not block document changes or completion UI.
+            if let Ok(response) = ts.request("semanticDiagnosticsSync", json!({"file": file}), 15000).await {
+                let docs = self.docs.lock().map_err(|_| "editor lock poisoned")?;
+                let doc = docs.get(&key).ok_or("Document closed")?;
+                if doc.revision != revision { return Err("Document changed".into()); }
+                append_ts_diagnostics(&doc.rope, &response, &mut analysis.diagnostics);
+            }
+        }
+        Ok(analysis)
+    }
+
+    pub async fn shutdown(&self) {
+        self.closing.store(true, Ordering::Release);
+        *self.workspace_root.lock().await = None;
+        if let Some(ts) = self.ts.lock().await.take() {
+            ts.stdin.lock().await.take();
+            if let Some(mut child) = ts._child.lock().await.take() {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+            }
         }
     }
 
@@ -1375,7 +1425,7 @@ fn builtin_rn_items(prefix: &str, char_before: Option<char>) -> Vec<CompletionCa
                 insert_text,
                 auto_import_symbol: Some((*label).to_owned()),
                 auto_import_from: Some((*src).to_owned()),
-                is_snippet: false,
+                is_snippet: jsx && *kind == "C",
                 score: if jsx { 1100 } else { 950 },
             }
         })

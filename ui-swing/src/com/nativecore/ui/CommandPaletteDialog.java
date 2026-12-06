@@ -22,8 +22,8 @@ public final class CommandPaletteDialog extends JDialog {
 
     private record Entry(boolean isAction, String title, String detail, String shortcut, String relPath, Runnable action, int score) { }
 
-    private static final Color CARD_BG = Color.decode("#22242A");
-    private static final Color CARD_BORDER = Color.decode("#333742");
+    private static final Color CARD_BG = NativeCoreTheme.ISLAND;
+    private static final Color CARD_BORDER = NativeCoreTheme.ISLAND_BORDER;
     private static final Set<String> IGNORED_DIRS = Set.of(
         ".git", "node_modules", "build", "target", ".gradle", ".expo", "dist", ".idea"
     );

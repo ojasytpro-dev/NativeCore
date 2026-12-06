@@ -15,9 +15,9 @@ final class WorkbenchGrid extends JPanel {
     private final JComponent leftHandle = handle(Cursor.E_RESIZE_CURSOR, Side.LEFT);
     private final JComponent rightHandle = handle(Cursor.E_RESIZE_CURSOR, Side.RIGHT);
     private final JComponent consoleHandle = handle(Cursor.N_RESIZE_CURSOR, Side.CONSOLE);
-    private int leftWidth = 288;
-    private int rightWidth = 420;
-    private int consoleHeight = 180;
+    private int leftWidth = 244;
+    private int rightWidth = 336;
+    private int consoleHeight = 210;
 
     private enum Side { LEFT, RIGHT, CONSOLE }
 
@@ -40,13 +40,18 @@ final class WorkbenchGrid extends JPanel {
         int w = getWidth(), h = getHeight();
         boolean showLeft = explorer.isVisible(), showRight = device.isVisible();
         int available = Math.max(0, w - (showLeft ? GAP : 0) - (showRight ? GAP : 0));
-        int left = showLeft ? Math.min(leftWidth, Math.max(180, (available - 360) / (showRight ? 3 : 1))) : 0;
-        int right = showRight ? Math.min(rightWidth, Math.max(260, available - left - 360)) : 0;
+        int left = showLeft ? Math.min(leftWidth, Math.max(160, available / 5)) : 0;
+        int right = showRight ? Math.min(rightWidth, Math.max(240, available - left - 380)) : 0;
+        if (left + right > available - 220) {
+            double scale = Math.max(0, available - 220) / (double) Math.max(1, left + right);
+            left = (int) (left * scale);
+            right = (int) (right * scale);
+        }
         int centerX = left + (showLeft ? GAP : 0);
         int centerW = Math.max(0, available - left - right);
         int rightX = centerX + centerW + (showRight ? GAP : 0);
         boolean showConsole = console.isVisible();
-        int bottom = showConsole ? Math.min(consoleHeight, Math.max(120, h - GAP - 220)) : 0;
+        int bottom = showConsole ? (console.isCollapsed() ? ConsoleIsland.COLLAPSED_HEIGHT : Math.min(consoleHeight, Math.max(100, h - GAP - 240))) : 0;
         int editorH = Math.max(0, h - (showConsole ? GAP : 0) - bottom);
 
         explorer.setBounds(0, 0, left, h);

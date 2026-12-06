@@ -25,67 +25,64 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Official JetBrains Islands Dark theme loader, color tokens, typography, and SVG helpers. */
+/** NativeCore surface tokens, typography, syntax palette, and shared controls. */
 public final class NativeCoreTheme {
     private static final ThemeBundle ISLANDS_THEME = loadOfficialIslandsTheme();
+    private static final Map<String, Color> EDITOR_SCHEME = loadEditorScheme();
 
-    // Official JetBrains Islands Dark Surfaces
-    public static final Color CANVAS = color("#2B2D30");
-    public static final Color ISLAND = color("#1E1F22");
-    public static final Color ISLAND_BORDER = color("#393B40");
+    // Named values from ManyIslandsDark.theme.json, without replacement palette values.
+    public static final Color CANVAS = token("main-window-bg");
+    public static final Color ISLAND = token("tool-window-bg");
+    public static final Color CODE = token("editor-bg");
+    public static final Color ISLAND_BORDER = uiColor("Island", "borderColor");
     public static final Color ISLAND_SHEEN = ISLAND;
-    public static final Color ELEVATED = color("#2B2D30");
-    public static final Color PILL_BG = color("#35373C");
-    public static final Color PILL_BORDER = color("#45484E");
-    public static final Color ELEVATED_HOVER = color("#393B40");
-    public static final Color ELEVATED_ACTIVE = color("#45484E");
-    public static final Color STRIP_ACTIVE = color("#2E436E");
-    public static final Color HAIRLINE = color("#2B2D30");
+    public static final Color ELEVATED = token("control-bg-raised");
+    public static final Color PILL_BG = token("control-bg-small");
+    public static final Color PILL_BORDER = token("control-border");
+    public static final Color ELEVATED_HOVER = token("toolbar-bg-hovered");
+    public static final Color ELEVATED_ACTIVE = token("toolbar-bg-pressed");
+    public static final Color STRIP_ACTIVE = token("toolbar-selected-bg-active");
+    public static final Color HAIRLINE = token("tool-window-border");
+    public static final Color ACCENT = token("accent-brand-bg");
+    public static final Color TOOL_SELECTED_BG = token("toolbar-selected-bg-active");
+    public static final Color FOCUS_BLUE = token("control-brand-border");
+    public static final Color ACCENT_HOVER = token("toolbar-selected-bg-hovered");
+    public static final Color EXPUI_GREEN = token("green-90");
+    public static final Color CYAN = schemeColor("DEFAULT_NUMBER");
+    public static final Color EMERALD = token("text-success");
+    public static final Color AMBER = token("text-warning");
+    public static final Color ROSE = token("text-error");
+    public static final Color META_GRAY = token("text-muted");
+    public static final Color INACTIVE_SEL = token("selection-bg-inactive");
+    public static final Color SELECTION_BG = token("selection-bg-active");
+    public static final Color SELECTION_FG = token("text-default");
+    public static final Color TEXT = token("text-default");
+    public static final Color CODE_TEXT = token("editor-text");
+    public static final Color ICON_DEFAULT = token("icon-default-stroke");
+    public static final Color ICON_ACTIVE = token("icon-over-accent");
+    public static final Color MUTED = token("text-muted");
+    public static final Color DIM = token("text-secondary");
+    public static final Color GUTTER = schemeColor("LINE_NUMBERS_COLOR");
+    public static final Color GUTTER_ACTIVE = schemeColor("LINE_NUMBER_ON_CARET_ROW_COLOR");
+    public static final Color ACTIVE_LINE = schemeColor("CARET_ROW_COLOR");
+    public static final Color INDENT_GUIDE = schemeColor("INDENT_GUIDE");
+    public static final Color TAB_ACTIVE_BG = token("tab-selected-bg-active");
+    public static final Color TAB_INACTIVE_BG = token("tab-selected-bg-inactive");
+    public static final Color TAB_INACTIVE_BORDER = token("tab-selected-border-inactive");
 
-    // JetBrains Semantic Accents
-    public static final Color ACCENT = color("#3574F0");
-    public static final Color TOOL_SELECTED_BG = themeColor("toolbar-selected-bg-active", "#3871E1");
-    public static final Color FOCUS_BLUE = themeColor("blue-90", "#538AF9");
-    public static final Color ACCENT_HOVER = themeColor("blue-70", "#2F5EB9");
-    public static final Color EXPUI_GREEN = themeColor("green-90", "#4E9D6C");
-    public static final Color CYAN = color("#2AACB8");
-    public static final Color EMERALD = themeColor("green-100", "#6DB083");
-    public static final Color AMBER = color("#D5B778");
-    public static final Color ROSE = themeColor("red-90", "#E4656E");
-    public static final Color META_GRAY = themeColor("gray-80", "#8B8E94");
-    public static final Color INACTIVE_SEL = color("#2E436E");
+    public static final Color SYN_KEYWORD = schemeColor("DEFAULT_KEYWORD");
+    public static final Color SYN_STRING = schemeColor("DEFAULT_STRING");
+    public static final Color SYN_FUNCTION = schemeColor("DEFAULT_FUNCTION_DECLARATION");
+    public static final Color SYN_TYPE = schemeColor("DEFAULT_CLASS_REFERENCE");
+    public static final Color SYN_TAG = schemeColor("DEFAULT_TAG");
+    public static final Color SYN_COMMENT = schemeColor("DEFAULT_LINE_COMMENT");
+    public static final Color SYN_NUMBER = schemeColor("DEFAULT_NUMBER");
+    public static final Color SYN_CONSTANT = schemeColor("DEFAULT_CONSTANT");
 
-    // Selection & Typography
-    public static final Color SELECTION_BG = color("#2E436E");
-    public static final Color SELECTION_FG = Color.WHITE;
-    public static final Color TEXT = themeColor("gray-140", "#DDDFE4");
-    public static final Color CODE_TEXT = themeColor("gray-120", "#C3C5CB");
-    public static final Color ICON_DEFAULT = themeColor("gray-100", "#9FA2A8");
-    public static final Color ICON_ACTIVE = Color.WHITE;
-    public static final Color MUTED = themeColor("gray-90", "#8B8E94");
-    public static final Color DIM = themeColor("gray-80", "#73767C");
-    public static final Color GUTTER = themeColor("gray-70", "#5F6269");
-    public static final Color ACTIVE_LINE = color("#26282E");
-    public static final Color INDENT_GUIDE = themeColor("tree-indent-guide-border", "#33353B");
-    public static final Color TAB_ACTIVE_BG = CANVAS;
-    public static final Color TAB_INACTIVE_BG = themeColor("tab-selected-bg-inactive", "#26282C");
-    public static final Color TAB_INACTIVE_BORDER = themeColor("tab-selected-border-inactive", "#40434A");
-
-    // IntelliJ Islands Dark Syntax Tokens
-    public static final Color SYN_KEYWORD = color("#CF8E6D");
-    public static final Color SYN_STRING = color("#6AAB73");
-    public static final Color SYN_FUNCTION = color("#56A8F5");
-    public static final Color SYN_TYPE = color("#2AACB8");
-    public static final Color SYN_TAG = color("#D5B778");
-    public static final Color SYN_COMMENT = color("#7A7E85");
-    public static final Color SYN_NUMBER = color("#2AACB8");
-    public static final Color SYN_CONSTANT = color("#C77DBB");
-
-    // JetBrains Islands Spatial Metrics (IslandsDark.theme.json + StripeToolbar)
-    public static final int OUTER_PADDING = 6;
-    public static final int ISLAND_GAP = 6;
-    public static final int ISLAND_RADIUS = 12;
-    public static final int TOOL_STRIP_WIDTH = 36;
+    public static final int OUTER_PADDING = uiInt("Island", "borderWidth");
+    public static final int ISLAND_GAP = uiInt("Island", "borderWidth");
+    public static final int ISLAND_RADIUS = uiInt("Island", "arc") / 2;
+    public static final int TOOL_STRIP_WIDTH = uiSize("StripeToolbar.Button", "size").width;
 
     public static Font UI;
     public static Font UI_SEMIBOLD;
@@ -127,11 +124,7 @@ public final class NativeCoreTheme {
         System.setProperty("awt.useSystemAAFontSettings", "on");
         System.setProperty("swing.aatext", "true");
 
-        Font inter = loadBundledFont("/fonts/Inter-Regular.ttf", Font.SANS_SERIF, 13f);
-        Font jbMono = loadBundledFont("/fonts/JetBrainsMono-Regular.ttf", Font.MONOSPACED, 14.5f);
-        UI = inter.deriveFont(Font.PLAIN, 13f);
-        UI_SEMIBOLD = inter.deriveFont(Font.BOLD, 13.5f);
-        MONO = jbMono.deriveFont(Font.PLAIN, 14.5f);
+        initializeFonts();
 
         boolean installed = false;
         if (ISLANDS_THEME.flatLafJson.length > 0) {
@@ -149,7 +142,7 @@ public final class NativeCoreTheme {
         UIManager.put("MainWindow.background", CANVAS);
         UIManager.put("Panel.background", CANVAS);
         UIManager.put("ToolWindow.background", ISLAND);
-        UIManager.put("Editor.background", ISLAND);
+        UIManager.put("Editor.background", CODE);
         UIManager.put("TitlePane.background", CANVAS);
         UIManager.put("TitlePane.inactiveBackground", CANVAS);
         UIManager.put("TitlePane.foreground", TEXT);
@@ -160,7 +153,10 @@ public final class NativeCoreTheme {
         UIManager.put("TextComponent.arc", 8);
         UIManager.put("Button.borderWidth", 0);
         UIManager.put("Component.borderWidth", 0);
-        UIManager.put("Component.focusWidth", 0);
+        UIManager.put("Component.focusWidth", 1);
+        UIManager.put("Component.focusColor", ACCENT);
+        UIManager.put("Component.borderColor", ISLAND_BORDER);
+        UIManager.put("Component.focusedBorderColor", ACCENT);
         UIManager.put("Component.innerFocusWidth", 0);
         UIManager.put("Button.focusWidth", 0);
         UIManager.put("ToggleButton.focusWidth", 0);
@@ -181,15 +177,28 @@ public final class NativeCoreTheme {
         UIManager.put("Separator.foreground", ELEVATED_ACTIVE);
 
         UIManager.put("Button.background", ELEVATED);
-        UIManager.put("Button.hoverBackground", ELEVATED_HOVER);
+        UIManager.put("Button.hoverBackground", token("control-bg-small"));
         UIManager.put("Button.foreground", TEXT);
-        UIManager.put("TextField.background", ELEVATED);
+        UIManager.put("Button.toolbar.hoverBackground", ELEVATED_HOVER);
+        UIManager.put("Button.toolbar.pressedBackground", ELEVATED_ACTIVE);
+        UIManager.put("TextField.background", token("control-bg"));
         UIManager.put("TextField.foreground", TEXT);
         UIManager.put("TextField.caretForeground", ACCENT);
+        UIManager.put("TextField.margin", new Insets(6, 9, 6, 9));
+        UIManager.put("ComboBox.background", token("control-bg"));
+        UIManager.put("ComboBox.foreground", TEXT);
+        UIManager.put("ComboBox.buttonBackground", ELEVATED);
+        UIManager.put("Spinner.background", ELEVATED);
+        UIManager.put("CheckBox.foreground", TEXT);
+        UIManager.put("TabbedPane.background", ISLAND);
+        UIManager.put("TabbedPane.selectedBackground", ELEVATED);
+        UIManager.put("TabbedPane.underlineColor", ACCENT);
+        UIManager.put("TabbedPane.hasFullBorder", false);
+        UIManager.put("TabbedPane.showTabSeparators", false);
 
         UIManager.put("Tree.background", ISLAND);
         UIManager.put("Tree.foreground", TEXT);
-        UIManager.put("Tree.rowHeight", 24);
+        UIManager.put("Tree.rowHeight", uiInt("Tree", "rowHeight"));
         UIManager.put("Tree.leftChildIndent", 8);
         UIManager.put("Tree.rightChildIndent", 8);
         UIManager.put("Tree.wideSelection", true);
@@ -198,7 +207,7 @@ public final class NativeCoreTheme {
         UIManager.put("Tree.selectionArc", 6);
         UIManager.put("Tree.selectionBackground", SELECTION_BG);
         UIManager.put("Tree.selectionForeground", SELECTION_FG);
-        UIManager.put("Tree.selectionInactiveBackground", SELECTION_BG);
+        UIManager.put("Tree.selectionInactiveBackground", INACTIVE_SEL);
         UIManager.put("Tree.selectionInactiveForeground", SELECTION_FG);
         UIManager.put("List.selectionBackground", SELECTION_BG);
         UIManager.put("List.selectionForeground", SELECTION_FG);
@@ -207,9 +216,9 @@ public final class NativeCoreTheme {
 
         UIManager.put("ScrollBar.width", 8);
         UIManager.put("ScrollBar.track", new Color(0, 0, 0, 0));
-        UIManager.put("ScrollBar.thumb", color("#3B3E45"));
-        UIManager.put("ScrollBar.hoverThumbColor", color("#4E525B"));
-        UIManager.put("ScrollBar.pressedThumbColor", color("#5A5E66"));
+        UIManager.put("ScrollBar.thumb", token("gray-50"));
+        UIManager.put("ScrollBar.hoverThumbColor", token("gray-60"));
+        UIManager.put("ScrollBar.pressedThumbColor", token("gray-70"));
         UIManager.put("ScrollBar.thumbArc", 999);
         UIManager.put("ScrollBar.thumbInsets", new Insets(2, 2, 2, 2));
         UIManager.put("ScrollBar.showButtons", false);
@@ -222,18 +231,95 @@ public final class NativeCoreTheme {
         ));
     }
 
+    /** Initializes shared NativeCore tool-window typography without replacing the platform Look and Feel. */
+    public static synchronized void initializeFonts() {
+        if (UI != null) return;
+        Font inter = loadBundledFont("/fonts/Inter-Regular.ttf", Font.SANS_SERIF, 13f);
+        Font mono = loadBundledFont("/fonts/JetBrainsMono-Regular.ttf", Font.MONOSPACED, 13f);
+        UI = inter.deriveFont(Font.PLAIN, 13f);
+        UI_SEMIBOLD = inter.deriveFont(Font.BOLD, 13f);
+        MONO = mono.deriveFont(Font.PLAIN, 13f);
+    }
+
     private record ThemeBundle(Map<String, String> colors, Map<String, Object> ui, byte[] flatLafJson) { }
 
     static Map<?, ?> islandsSection(String key) {
         return ISLANDS_THEME.ui.get(key) instanceof Map<?, ?> section ? section : Map.of();
     }
 
-    private static Color themeColor(String key, String fallbackHex) {
-        String hex = ISLANDS_THEME.colors.getOrDefault(key, fallbackHex);
-        try {
-            return Color.decode(hex.length() > 7 ? hex.substring(0, 7) : hex);
-        } catch (Exception ignored) {
-            return Color.decode(fallbackHex);
+    public static Color token(String key) {
+        String value = ISLANDS_THEME.colors.get(key);
+        if (value == null) throw new IllegalStateException("Missing upstream color token: " + key);
+        return parseColor(value);
+    }
+
+    public static Color uiColor(String section, String key) {
+        Object value = islandsSection(section).get(key);
+        if (!(value instanceof String hex)) throw new IllegalStateException("Missing upstream UI color: " + section + "." + key);
+        return parseColor(hex);
+    }
+
+    public static int uiInt(String section, String key) {
+        Object value = islandsSection(section).get(key);
+        if (value == null) throw new IllegalStateException("Missing upstream UI metric: " + section + "." + key);
+        return Integer.parseInt(value.toString());
+    }
+
+    static float uiFloat(String section, String key) {
+        Object value = islandsSection(section).get(key);
+        if (value == null) throw new IllegalStateException("Missing upstream UI metric: " + section + "." + key);
+        return Float.parseFloat(value.toString());
+    }
+
+    static Dimension uiSize(String section, String key) {
+        String[] values = String.valueOf(islandsSection(section).get(key)).split(",");
+        return new Dimension(Integer.parseInt(values[0].strip()), Integer.parseInt(values[1].strip()));
+    }
+
+    private static Color parseColor(String value) {
+        // IntelliJ theme resources encode alpha as the final byte: #RRGGBBAA.
+        if (value.length() == 9) {
+            long rgba = Long.parseLong(value.substring(1), 16);
+            return new Color((int) (rgba >>> 24), (int) (rgba >>> 16) & 255,
+                (int) (rgba >>> 8) & 255, (int) rgba & 255);
+        }
+        return Color.decode(value);
+    }
+
+    private static Color schemeColor(String key) {
+        Color value = EDITOR_SCHEME.get(key);
+        if (value == null) throw new IllegalStateException("Missing upstream editor scheme color: " + key);
+        return value;
+    }
+
+    private static Map<String, Color> loadEditorScheme() {
+        try (InputStream stream = NativeCoreTheme.class.getResourceAsStream("/themes/IslandSchemeDark.xml")) {
+            if (stream == null) throw new IllegalStateException("Editor scheme resource is missing");
+            var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            var document = factory.newDocumentBuilder().parse(stream);
+            Map<String, Color> values = new LinkedHashMap<>();
+            var options = document.getElementsByTagName("option");
+            for (int i = 0; i < options.getLength(); i++) {
+                var option = (org.w3c.dom.Element) options.item(i);
+                String name = option.getAttribute("name");
+                String hex = option.getAttribute("value");
+                if (hex.matches("[0-9a-fA-F]{6}")) values.put(name, Color.decode("#" + hex));
+                if (name.startsWith("DEFAULT_")) {
+                    var attributes = option.getElementsByTagName("option");
+                    for (int j = 0; j < attributes.getLength(); j++) {
+                        var attribute = (org.w3c.dom.Element) attributes.item(j);
+                        if ("FOREGROUND".equals(attribute.getAttribute("name"))) {
+                            values.put(name, Color.decode("#" + attribute.getAttribute("value")));
+                        }
+                    }
+                }
+            }
+            return values;
+        } catch (Exception exception) {
+            throw new IllegalStateException("Cannot load the upstream Islands editor scheme", exception);
         }
     }
 
@@ -243,7 +329,7 @@ public final class NativeCoreTheme {
             List<String> paths = List.of(
                 "/themes/darcula.theme.json",
                 "/themes/expUI_dark.theme.json",
-                "/themes/IslandsDark.theme.json"
+                "/themes/ManyIslandsDark.theme.json"
             );
             Map<String, String> rawColors = new LinkedHashMap<>();
             Map<String, Object> mergedUi = new LinkedHashMap<>();
@@ -396,7 +482,7 @@ public final class NativeCoreTheme {
         setStyle(scheme, Token.LITERAL_NUMBER_DECIMAL_INT, SYN_NUMBER);
         setStyle(scheme, Token.LITERAL_NUMBER_FLOAT, SYN_NUMBER);
         setStyle(scheme, Token.LITERAL_NUMBER_HEXADECIMAL, SYN_NUMBER);
-        setStyle(scheme, Token.FUNCTION, SYN_FUNCTION);
+        setStyle(scheme, Token.FUNCTION, CODE_TEXT);
         setStyle(scheme, Token.VARIABLE, SYN_CONSTANT);
         setStyle(scheme, Token.ANNOTATION, SYN_TAG);
         setStyle(scheme, Token.MARKUP_TAG_NAME, SYN_TAG);
@@ -412,9 +498,9 @@ public final class NativeCoreTheme {
         text.setSyntaxScheme(scheme);
 
         text.setFont(MONO);
-        text.setBackground(ISLAND);
+        text.setBackground(CODE);
         text.setForeground(CODE_TEXT);
-        text.setCaretColor(TEXT);
+        text.setCaretColor(schemeColor("CARET_COLOR"));
         text.setSelectionColor(SELECTION_BG);
         text.setCurrentLineHighlightColor(ACTIVE_LINE);
         text.setHighlightCurrentLine(true);
@@ -423,7 +509,7 @@ public final class NativeCoreTheme {
         text.setMarginLinePosition(9999);
         text.setMarginLineColor(new Color(0, 0, 0, 0));
         text.setPaintTabLines(false);
-        text.setMatchedBracketBGColor(color("#23394D"));
+        text.setMatchedBracketBGColor(token("feedback-brand-bg"));
         text.setMatchedBracketBorderColor(ACCENT);
     }
 
@@ -517,6 +603,7 @@ public final class NativeCoreTheme {
                     g.dispose();
                 }
                 super.paintComponent(graphics);
+                paintKeyboardFocus(this, graphics);
             }
         };
         HoverFade anim = new HoverFade(btn, p -> {
@@ -525,7 +612,7 @@ public final class NativeCoreTheme {
         });
         btn.setToolTipText(tooltip);
         btn.setFocusPainted(false);
-        btn.setFocusable(false);
+        btn.setFocusable(true);
         btn.setBorderPainted(false);
         btn.setContentAreaFilled(false);
         btn.setOpaque(false);
@@ -554,6 +641,7 @@ public final class NativeCoreTheme {
                 }
                 g.dispose();
                 super.paintComponent(graphics);
+                paintKeyboardFocus(this, graphics);
             }
         };
         HoverFade anim = new HoverFade(btn, p -> hover[0] = p);
@@ -565,7 +653,7 @@ public final class NativeCoreTheme {
         btn.setForeground(fg);
         btn.setIconTextGap(7);
         btn.setFocusPainted(false);
-        btn.setFocusable(false);
+        btn.setFocusable(true);
         btn.setBorderPainted(false);
         btn.setContentAreaFilled(false);
         btn.setOpaque(false);
@@ -575,5 +663,14 @@ public final class NativeCoreTheme {
         btn.setPreferredSize(new Dimension(w, 28));
         btn.addActionListener(e -> action.run());
         return btn;
+    }
+
+    private static void paintKeyboardFocus(JComponent control, Graphics graphics) {
+        if (!control.hasFocus()) return;
+        Graphics2D g = (Graphics2D) graphics.create();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setColor(FOCUS_BLUE);
+        g.drawRoundRect(1, 1, control.getWidth() - 3, control.getHeight() - 3, 10, 10);
+        g.dispose();
     }
 }

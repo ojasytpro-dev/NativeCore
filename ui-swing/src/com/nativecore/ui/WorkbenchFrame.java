@@ -59,10 +59,10 @@ public final class WorkbenchFrame extends JFrame {
     public WorkbenchFrame() {
         super("NativeCore");
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-        setMinimumSize(new Dimension(780, 520));
-        setSize(920, 600);
+        setMinimumSize(new Dimension(980, 620));
+        setSize(1080, 720);
         setLocationRelativeTo(null);
-        setIconImage(new NativeCoreLogo(32).toImage());
+        setIconImages(List.of(new NativeCoreLogo(16).toImage(), new NativeCoreLogo(32).toImage(), new NativeCoreLogo(64).toImage()));
 
         BackendBridge created = null;
         String initError = null;
@@ -139,12 +139,7 @@ public final class WorkbenchFrame extends JFrame {
             telemetry -> statusBar.setStreamTelemetry(telemetry)
         );
 
-        editorIsland.setWelcomeActions(
-            this::chooseWorkspace,
-            this::newExpoApp,
-            this::cloneGitRepo,
-            this::openWorkspace
-        );
+        editorIsland.setSearchAction(() -> openCommandPalette(Scope.FILES));
         topBar.setOnOpenSettings(() -> Overlays.showSettings(this, editorIsland.editorPrefs(), editorIsland::applyEditorPrefs));
         editorIsland.setBridge(this.bridge);
         editorIsland.onCaretChanged(this::updateEditorStatus);
@@ -189,7 +184,7 @@ public final class WorkbenchFrame extends JFrame {
 
         // One owner for column and row sizes keeps the center editor and console aligned.
         workbenchGrid = new WorkbenchGrid(explorerIsland, editorIsland, consoleIsland, deviceStageIsland);
-        statusBar.setBreadcrumbs(editorIsland.breadcrumbs());
+
 
         JPanel workbenchCanvas = new JPanel(new BorderLayout(0, 0));
         workbenchCanvas.setBackground(NativeCoreTheme.CANVAS);
@@ -306,6 +301,10 @@ public final class WorkbenchFrame extends JFrame {
                         }
                         case KeyEvent.VK_O -> {
                             chooseWorkspace();
+                            return true;
+                        }
+                        case KeyEvent.VK_COMMA -> {
+                            Overlays.showSettings(this, editorIsland.editorPrefs(), editorIsland::applyEditorPrefs);
                             return true;
                         }
                         case KeyEvent.VK_S -> {
@@ -478,7 +477,8 @@ public final class WorkbenchFrame extends JFrame {
         topBar.setProjectAccent(folder.toAbsolutePath().normalize());
         showWorkbench(true);
         if ((getExtendedState() & Frame.MAXIMIZED_BOTH) == 0 && getWidth() < 1180) {
-            setSize(1440, 880);
+            Rectangle desktop = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+            setSize(Math.min(1440, desktop.width), Math.min(880, desktop.height));
             setMinimumSize(new Dimension(980, 620));
             setLocationRelativeTo(null);
         }
@@ -776,7 +776,8 @@ public final class WorkbenchFrame extends JFrame {
     private void runScriptInTerminal(String cmd) {
         showWorkbench(true);
         if ((getExtendedState() & Frame.MAXIMIZED_BOTH) == 0 && getWidth() < 1180) {
-            setSize(1440, 880);
+            Rectangle desktop = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+            setSize(Math.min(1440, desktop.width), Math.min(880, desktop.height));
             setMinimumSize(new Dimension(980, 620));
             setLocationRelativeTo(null);
         }
@@ -1101,7 +1102,7 @@ public final class WorkbenchFrame extends JFrame {
             try (var out = Files.newOutputStream(STATE_FILE)) { p.store(out, "NativeCore Session"); }
         } catch (IOException ignored) { }
         launchpad.setProjects(updated);
-        editorIsland.setRecentWorkspaces(updated);
+
     }
 
     private void openWorkspaceWithTabs(Path folder) {
@@ -1128,8 +1129,8 @@ public final class WorkbenchFrame extends JFrame {
         launchpad.setProjects(loadRecentWorkspaces());
         showWorkbench(false);
         if ((getExtendedState() & Frame.MAXIMIZED_BOTH) == 0) {
-            setMinimumSize(new Dimension(780, 520));
-            setSize(920, 600);
+            setMinimumSize(new Dimension(980, 620));
+            setSize(1080, 720);
             setLocationRelativeTo(null);
         }
     }
@@ -1138,7 +1139,7 @@ public final class WorkbenchFrame extends JFrame {
         List<Path> recents = loadRecentWorkspaces();
         launchpad.setProjects(recents);
         launchpad.setEditorPrefs(editorIsland.editorPrefs());
-        editorIsland.setRecentWorkspaces(recents);
+
         showWorkbench(false);
     }
 

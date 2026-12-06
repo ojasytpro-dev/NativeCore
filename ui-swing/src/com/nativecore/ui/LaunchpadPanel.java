@@ -7,26 +7,17 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.*;
 import java.awt.event.*;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/**
- * Authentic JetBrains New UI Welcome Launchpad:
- * Left navigation rail (#25272D) + Right content stage (#18191D) for Projects, Customize, Environment, and Keymap.
- */
+/** Project launcher with keyboard navigation and the same visual language as the workbench. */
 public final class LaunchpadPanel extends JPanel {
-    private static final Color[] BADGE_COLORS = {
-        Color.decode("#3574F0"),
-        Color.decode("#2AACB8"),
-        Color.decode("#57965C"),
-        Color.decode("#C77DBB"),
-        Color.decode("#CF8E6D")
-    };
-
     private final Consumer<Path> onOpenProject;
     private final Runnable onBrowseFolder;
     private final Runnable onNewProject;
@@ -34,29 +25,30 @@ public final class LaunchpadPanel extends JPanel {
     private final Consumer<Path> onRemoveRecent;
     private final Function<Path, String> sdkBadgeResolver;
     private final Consumer<Overlays.EditorPrefs> onApplyPrefs;
-
     private final CardLayout stageCards = new CardLayout();
     private final JPanel stageHost = new JPanel(stageCards);
-    private final List<NavItem> navItems = new ArrayList<>();
-    private final JPanel projectListPanel = new JPanel();
+    private final Map<String, JButton> navigation = new LinkedHashMap<>();
     private final JTextField searchField = new JTextField();
     private final JPanel windowButtonsPlaceholder = new JPanel();
     private final JPanel envListPanel = new JPanel();
-    private final JLabel engineFooterLabel = new JLabel("Engine ready");
-
-    private List<Path> allProjects = new ArrayList<>();
+    private final JLabel engineFooterLabel = new JLabel("Local workspace");
+    private final JLabel projectCount = new JLabel();
+    private final JLabel emptyLabel = new JLabel("Your next app starts here.", SwingConstants.CENTER);
+    private final DefaultListModel<Path> projectModel = new DefaultListModel<>();
+    private final JList<Path> projectList = new JList<>(projectModel);
+    private final Map<Path, String> sdkBadges = new LinkedHashMap<>();
+    private final JPanel projectBody = new JPanel(new CardLayout());
+    private List<Path> allProjects = List.of();
+    private String selectedPage = "Projects";
+    private int hoveredProject = -1;
+    private boolean engineAvailable;
+    private SwingWorker<Map<Path, String>, Void> metadataWorker;
     private Overlays.EditorPrefs currentPrefs = new Overlays.EditorPrefs(13, 2, true, false, true);
 
-    public LaunchpadPanel(
-        Consumer<Path> onOpenProject,
-        Runnable onBrowseFolder,
-        Runnable onNewProject,
-        Runnable onCloneRepo,
-        Consumer<Path> onRemoveRecent,
-        Function<Path, String> sdkBadgeResolver,
-        Consumer<Overlays.EditorPrefs> onApplyPrefs
-    ) {
-        super(new BorderLayout(0, 0));
+    public LaunchpadPanel(Consumer<Path> onOpenProject, Runnable onBrowseFolder,
+        Runnable onNewProject, Runnable onCloneRepo, Consumer<Path> onRemoveRecent,
+        Function<Path, String> sdkBadgeResolver, Consumer<Overlays.EditorPrefs> onApplyPrefs) {
+        super(new BorderLayout(6, 0));
         this.onOpenProject = onOpenProject;
         this.onBrowseFolder = onBrowseFolder;
         this.onNewProject = onNewProject;
@@ -64,347 +56,348 @@ public final class LaunchpadPanel extends JPanel {
         this.onRemoveRecent = onRemoveRecent;
         this.sdkBadgeResolver = sdkBadgeResolver;
         this.onApplyPrefs = onApplyPrefs;
+        setBackground(NativeCoreTheme.CANVAS);
+        setBorder(new EmptyBorder(0, 8, 8, 8));
 
-        setBackground(NativeCoreTheme.ISLAND);
-
-        // Left Sidebar (#25272D)
         JPanel sidebar = new JPanel(new BorderLayout());
-        sidebar.setBackground(NativeCoreTheme.CANVAS);
-        sidebar.setPreferredSize(new Dimension(232, 1));
-        sidebar.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(0, 0, 0, 1, NativeCoreTheme.HAIRLINE),
-            new EmptyBorder(16, 12, 14, 12)
-        ));
+        sidebar.setOpaque(false);
+        sidebar.setPreferredSize(new Dimension(204, 1));
+        sidebar.setBorder(new EmptyBorder(38, 14, 12, 14));
+        JPanel brand = new JPanel(new BorderLayout(12, 0));
+        brand.setOpaque(false);
+        brand.setBorder(new EmptyBorder(0, 2, 32, 0));
+        brand.add(new JLabel(new NativeCoreLogo(38)), BorderLayout.WEST);
+        JPanel wordmark = new JPanel(new GridLayout(2, 1, 0, 2));
+        wordmark.setOpaque(false);
+        wordmark.add(label("NativeCore", 18, true, NativeCoreTheme.TEXT));
+        wordmark.add(label("React Native & Expo", 11, false, NativeCoreTheme.MUTED));
+        brand.add(wordmark);
+        sidebar.add(brand, BorderLayout.NORTH);
 
-        JPanel brandRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        brandRow.setOpaque(false);
-        brandRow.setBorder(new EmptyBorder(4, 4, 18, 4));
-        brandRow.add(new JLabel(new NativeCoreLogo(28)));
+        JPanel links = new JPanel();
+        links.setOpaque(false);
+        links.setLayout(new BoxLayout(links, BoxLayout.Y_AXIS));
+        links.add(navButton("Projects", "icons/explorer.svg", () -> showPage("Projects")));
+        links.add(Box.createVerticalStrut(6));
+        links.add(navButton("New Expo app", "icons/package.svg", onNewProject));
+        links.add(Box.createVerticalStrut(24));
+        links.add(navButton("Customize", "icons/settings.svg", () -> showPage("Customize")));
+        links.add(Box.createVerticalStrut(6));
+        links.add(navButton("Environment", "icons/stethoscope.svg", () -> {
+            showPage("Environment");
+            refreshEnvironment();
+        }));
+        links.add(Box.createVerticalStrut(6));
+        links.add(navButton("Keyboard shortcuts", "icons/keyboard.svg", () -> showPage("Keymap")));
+        sidebar.add(links);
+        JPanel footer = new JPanel(new GridLayout(2, 1, 0, 8));
+        footer.setOpaque(false);
+        footer.add(label("v0.3.0", 11, false, NativeCoreTheme.MUTED));
+        footer.add(label("Ctrl+,  Settings", 11, false, NativeCoreTheme.DIM));
+        sidebar.add(footer, BorderLayout.SOUTH);
+        add(sidebar, BorderLayout.WEST);
 
-        JPanel brandText = new JPanel();
-        brandText.setLayout(new BoxLayout(brandText, BoxLayout.Y_AXIS));
-        brandText.setOpaque(false);
-        JLabel appTitle = new JLabel("NativeCore");
-        appTitle.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(14.5f));
-        appTitle.setForeground(NativeCoreTheme.TEXT);
-        JLabel appSub = new JLabel("React Native Studio");
-        appSub.setFont(NativeCoreTheme.UI.deriveFont(11f));
-        appSub.setForeground(NativeCoreTheme.META_GRAY);
-        brandText.add(appTitle);
-        brandText.add(appSub);
-        brandRow.add(brandText);
-        sidebar.add(brandRow, BorderLayout.NORTH);
-
-        JPanel navList = new JPanel();
-        navList.setLayout(new BoxLayout(navList, BoxLayout.Y_AXIS));
-        navList.setOpaque(false);
-        navList.add(makeNav("Projects", "icons/explorer.svg", true));
-        navList.add(Box.createVerticalStrut(3));
-        navList.add(makeNav("Customize", "icons/settings.svg", false));
-        navList.add(Box.createVerticalStrut(3));
-        navList.add(makeNav("Environment", "icons/stethoscope.svg", false));
-        navList.add(Box.createVerticalStrut(3));
-        navList.add(makeNav("Keymap", "icons/keyboard.svg", false));
-        sidebar.add(navList, BorderLayout.CENTER);
-
-        engineFooterLabel.setFont(NativeCoreTheme.UI.deriveFont(11f));
-        engineFooterLabel.setForeground(NativeCoreTheme.META_GRAY);
-        engineFooterLabel.setBorder(new EmptyBorder(8, 6, 0, 6));
-        sidebar.add(engineFooterLabel, BorderLayout.SOUTH);
-
-        // Right Stage (#18191D)
-        JPanel rightWrap = new JPanel(new BorderLayout(0, 0));
-        rightWrap.setBackground(NativeCoreTheme.ISLAND);
-
-        JPanel windowStrip = new JPanel(new BorderLayout());
-        windowStrip.setOpaque(false);
-        windowStrip.setPreferredSize(new Dimension(1, 32));
+        JPanel right = new JPanel(new BorderLayout());
+        right.setOpaque(false);
+        JPanel titleStrip = new JPanel(new BorderLayout());
+        titleStrip.setOpaque(false);
+        titleStrip.setPreferredSize(new Dimension(1, 38));
         windowButtonsPlaceholder.setOpaque(false);
-        windowButtonsPlaceholder.setPreferredSize(new Dimension(138, 28));
+        windowButtonsPlaceholder.setPreferredSize(new Dimension(138, 32));
         windowButtonsPlaceholder.putClientProperty(FlatClientProperties.FULL_WINDOW_CONTENT_BUTTONS_PLACEHOLDER, "true");
-        windowStrip.add(windowButtonsPlaceholder, BorderLayout.EAST);
-        rightWrap.add(windowStrip, BorderLayout.NORTH);
-
+        titleStrip.add(windowButtonsPlaceholder, BorderLayout.EAST);
+        right.add(titleStrip, BorderLayout.NORTH);
+        IslandCard content = new IslandCard(new BorderLayout());
+        content.setBorder(new EmptyBorder(26, 28, 20, 28));
         stageHost.setOpaque(false);
         stageHost.add(buildProjectsPage(), "Projects");
         stageHost.add(buildCustomizePage(), "Customize");
         stageHost.add(buildEnvironmentPage(), "Environment");
         stageHost.add(buildKeymapPage(), "Keymap");
-        rightWrap.add(stageHost, BorderLayout.CENTER);
+        content.add(stageHost);
+        right.add(content);
+        add(right);
+        showPage("Projects");
+        renderProjectRows();
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) {
+                SwingUtilities.invokeLater(() -> searchField.requestFocusInWindow());
+            }
+        });
+    }
 
-        add(sidebar, BorderLayout.WEST);
-        add(rightWrap, BorderLayout.CENTER);
+    private static JLabel label(String text, float size, boolean bold, Color color) {
+        JLabel label = new JLabel(text);
+        label.setFont((bold ? NativeCoreTheme.UI_SEMIBOLD : NativeCoreTheme.UI).deriveFont(size));
+        label.setForeground(color);
+        return label;
+    }
+
+    private JButton navButton(String title, String resource, Runnable action) {
+        JButton button = new JButton(title, NativeCoreTheme.svg(resource, 16, NativeCoreTheme.ICON_DEFAULT));
+        button.setHorizontalAlignment(SwingConstants.LEFT);
+        button.setIconTextGap(10);
+        button.setFont(NativeCoreTheme.UI);
+        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        button.setPreferredSize(new Dimension(180, 36));
+        button.setAlignmentX(LEFT_ALIGNMENT);
+        button.setMargin(new Insets(6, 10, 6, 8));
+        button.putClientProperty(FlatClientProperties.STYLE, "arc: 8; borderWidth: 0; focusWidth: 1");
+        button.addActionListener(event -> action.run());
+        navigation.put(title, button);
+        return button;
+    }
+
+    private void showPage(String page) {
+        selectedPage = page;
+        stageCards.show(stageHost, page);
+        navigation.forEach((name, button) -> {
+            boolean active = name.equals(page) || (name.equals("Keyboard shortcuts") && page.equals("Keymap"));
+            button.setBackground(active ? NativeCoreTheme.STRIP_ACTIVE : NativeCoreTheme.CANVAS);
+            button.setForeground(active ? Color.WHITE : NativeCoreTheme.MUTED);
+            button.setFont(active ? NativeCoreTheme.UI_SEMIBOLD : NativeCoreTheme.UI);
+        });
+        if (page.equals("Projects")) SwingUtilities.invokeLater(() -> searchField.requestFocusInWindow());
     }
 
     public void setWindowButtonsWidth(int width) {
-        if (width > 0) {
-            windowButtonsPlaceholder.setPreferredSize(new Dimension(width, 28));
-            revalidate();
-        }
+        windowButtonsPlaceholder.setPreferredSize(new Dimension(Math.max(0, width), 32));
+        revalidate();
     }
 
     public void setEngineSummary(boolean videoOk, boolean serverOk) {
-        if (videoOk && serverOk) {
-            engineFooterLabel.setText("C++ Engine & Core Server active");
-        } else if (serverOk) {
-            engineFooterLabel.setText("Core Server active");
-        } else {
-            engineFooterLabel.setText("Local mode");
-        }
-    }
-
-    public void setProjects(List<Path> projects) {
-        this.allProjects = projects == null ? new ArrayList<>() : new ArrayList<>(projects);
-        renderProjectRows();
+        engineAvailable = videoOk;
+        engineFooterLabel.setText(serverOk ? (videoOk ? "Core engine connected" : "Core server connected") : "Local mode");
+        engineFooterLabel.setIcon(NativeCoreTheme.svg("icons/" + (serverOk ? "play.svg" : "folder.svg"), 12,
+            serverOk ? NativeCoreTheme.EMERALD : NativeCoreTheme.MUTED));
     }
 
     public void setEditorPrefs(Overlays.EditorPrefs prefs) {
-        if (prefs != null) this.currentPrefs = prefs;
+        if (prefs == null) return;
+        currentPrefs = prefs;
+        Component old = stageHost.getComponent(1);
+        stageHost.remove(old);
+        stageHost.add(buildCustomizePage(), "Customize", 1);
+        stageCards.show(stageHost, selectedPage);
     }
 
-    private NavItem makeNav(String title, String iconRes, boolean selected) {
-        NavItem item = new NavItem(title, iconRes, selected, () -> {
-            for (NavItem n : navItems) n.setSelected(n.title.equals(title));
-            stageCards.show(stageHost, title);
-            if ("Environment".equals(title)) refreshEnvironment();
-        });
-        navItems.add(item);
-        return item;
+    public void setProjects(List<Path> projects) {
+        allProjects = projects == null ? List.of() : List.copyOf(projects);
+        renderProjectRows();
+        if (metadataWorker != null) metadataWorker.cancel(true);
+        List<Path> snapshot = allProjects;
+        metadataWorker = new SwingWorker<>() {
+            @Override protected Map<Path, String> doInBackground() {
+                Map<Path, String> result = new LinkedHashMap<>();
+                if (sdkBadgeResolver != null) for (Path path : snapshot) {
+                    if (isCancelled()) break;
+                    result.put(path, sdkBadgeResolver.apply(path));
+                }
+                return result;
+            }
+            @Override protected void done() {
+                if (isCancelled()) return;
+                try { sdkBadges.clear(); sdkBadges.putAll(get()); projectList.repaint(); }
+                catch (Exception ignored) { }
+            }
+        };
+        metadataWorker.execute();
     }
 
     private JPanel buildProjectsPage() {
-        JPanel page = new JPanel(new BorderLayout(0, 0));
+        JPanel page = new JPanel(new BorderLayout(0, 24));
         page.setOpaque(false);
-        page.setBorder(new EmptyBorder(4, 24, 18, 24));
+        JPanel heading = new JPanel(new BorderLayout(0, 20));
+        heading.setOpaque(false);
+        JPanel titles = new JPanel(new GridLayout(2, 1, 0, 7));
+        titles.setOpaque(false);
+        titles.add(label("Projects", 25, true, NativeCoreTheme.TEXT));
+        titles.add(label("Your React Native workspaces, ready to build.", 12, false, NativeCoreTheme.MUTED));
+        heading.add(titles, BorderLayout.NORTH);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        actions.setOpaque(false);
+        actions.add(launchpadButton("New Expo project", true, onNewProject));
+        actions.add(launchpadButton("Open folder", false, onBrowseFolder));
+        actions.add(launchpadButton("Clone repository", false, onCloneRepo));
+        heading.add(actions);
+        page.add(heading, BorderLayout.NORTH);
 
-        // Header bar: Search field left + New Project / Open / Get from VCS right
-        JPanel header = new JPanel(new BorderLayout(12, 0));
-        header.setOpaque(false);
-        header.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(0, 0, 1, 0, NativeCoreTheme.HAIRLINE),
-            new EmptyBorder(0, 0, 12, 0)
-        ));
-
-        JPanel searchBox = new JPanel(new BorderLayout(8, 0)) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = (Graphics2D) graphics.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(Color.decode("#22242A"));
-                g.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
-                g.setColor(Color.decode("#30333C"));
-                g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
-                g.dispose();
-            }
-        };
-        searchBox.setOpaque(false);
-        searchBox.setPreferredSize(new Dimension(240, 30));
-        searchBox.setBorder(new EmptyBorder(0, 9, 0, 8));
-        searchBox.add(new JLabel(NativeCoreTheme.svg("icons/search.svg", 13, NativeCoreTheme.MUTED)), BorderLayout.WEST);
-
-        searchField.setOpaque(false);
-        searchField.setBorder(BorderFactory.createEmptyBorder());
-        searchField.setFont(NativeCoreTheme.UI.deriveFont(12.5f));
-        searchField.setForeground(NativeCoreTheme.TEXT);
-        searchField.setCaretColor(NativeCoreTheme.ACCENT);
-        searchField.putClientProperty("JTextField.placeholderText", "Search projects");
+        JPanel recent = new JPanel(new BorderLayout(0, 12));
+        recent.setOpaque(false);
+        JPanel listHeader = new JPanel(new BorderLayout(12, 0));
+        listHeader.setOpaque(false);
+        JPanel caption = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 5));
+        caption.setOpaque(false);
+        caption.add(label("Recent workspaces", 12, true, NativeCoreTheme.TEXT));
+        projectCount.setFont(NativeCoreTheme.UI.deriveFont(11f));
+        projectCount.setForeground(NativeCoreTheme.DIM);
+        caption.add(projectCount);
+        listHeader.add(caption, BorderLayout.WEST);
+        searchField.setPreferredSize(new Dimension(220, 32));
+        searchField.setMinimumSize(new Dimension(100, 32));
+        searchField.putClientProperty("JTextField.placeholderText", "Filter projects…");
+        searchField.putClientProperty("JTextField.leadingIcon", NativeCoreTheme.svg("icons/search.svg", 14, NativeCoreTheme.MUTED));
+        searchField.getAccessibleContext().setAccessibleName("Filter recent projects");
         searchField.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { renderProjectRows(); }
             public void removeUpdate(DocumentEvent e) { renderProjectRows(); }
             public void changedUpdate(DocumentEvent e) { renderProjectRows(); }
         });
-        searchBox.add(searchField, BorderLayout.CENTER);
-        header.add(searchBox, BorderLayout.WEST);
-
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        actions.setOpaque(false);
-        actions.add(launchpadButton("New Project", true, onNewProject));
-        actions.add(launchpadButton("Open", false, onBrowseFolder));
-        actions.add(launchpadButton("Get from VCS", false, onCloneRepo));
-        header.add(actions, BorderLayout.EAST);
-        page.add(header, BorderLayout.NORTH);
-
-        projectListPanel.setLayout(new BoxLayout(projectListPanel, BoxLayout.Y_AXIS));
-        projectListPanel.setOpaque(false);
-        projectListPanel.setBorder(new EmptyBorder(10, 0, 8, 0));
-
-        JScrollPane scroll = new JScrollPane(projectListPanel);
+        searchField.addKeyListener(new KeyAdapter() {
+            @Override public void keyPressed(KeyEvent event) {
+                int selected = projectList.getSelectedIndex();
+                switch (event.getKeyCode()) {
+                    case KeyEvent.VK_DOWN -> projectList.setSelectedIndex(Math.min(projectModel.size() - 1, selected + 1));
+                    case KeyEvent.VK_UP -> projectList.setSelectedIndex(Math.max(0, selected - 1));
+                    case KeyEvent.VK_ENTER -> openSelectedProject();
+                    case KeyEvent.VK_ESCAPE -> searchField.setText("");
+                    default -> { return; }
+                }
+                projectList.ensureIndexIsVisible(projectList.getSelectedIndex());
+                event.consume();
+            }
+        });
+        listHeader.add(searchField, BorderLayout.EAST);
+        recent.add(listHeader, BorderLayout.NORTH);
+        projectList.setBackground(NativeCoreTheme.ISLAND);
+        projectList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        projectList.setFixedCellHeight(78);
+        projectList.setCellRenderer(this::renderProject);
+        projectList.setFocusable(true);
+        projectList.getAccessibleContext().setAccessibleName("Recent workspaces. Enter to open, Delete to remove from recents.");
+        projectList.addMouseMotionListener(new MouseMotionAdapter() {
+            @Override public void mouseMoved(MouseEvent event) {
+                hoveredProject = projectList.locationToIndex(event.getPoint());
+                projectList.repaint();
+            }
+        });
+        projectList.addMouseListener(new MouseAdapter() {
+            @Override public void mouseExited(MouseEvent event) { hoveredProject = -1; projectList.repaint(); }
+            @Override public void mouseClicked(MouseEvent event) {
+                int index = projectList.locationToIndex(event.getPoint());
+                if (!SwingUtilities.isLeftMouseButton(event) || index < 0 || !projectList.getCellBounds(index, index).contains(event.getPoint())) return;
+                Path path = projectModel.get(index);
+                if (event.getX() >= projectList.getWidth() - 36) onRemoveRecent.accept(path);
+                else onOpenProject.accept(path);
+            }
+        });
+        projectList.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "openWorkspace");
+        projectList.getActionMap().put("openWorkspace", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent event) { openSelectedProject(); }
+        });
+        projectList.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "removeRecent");
+        projectList.getActionMap().put("removeRecent", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent event) {
+                if (projectList.getSelectedValue() != null) onRemoveRecent.accept(projectList.getSelectedValue());
+            }
+        });
+        projectList.setToolTipText("Click or press Enter to open. × removes the workspace from recents.");
+        JScrollPane scroll = new JScrollPane(projectList);
         NativeCoreTheme.styleScrollPane(scroll);
-        scroll.getVerticalScrollBar().setUnitIncrement(18);
-        page.add(scroll, BorderLayout.CENTER);
+        projectBody.setOpaque(false);
+        projectBody.add(scroll, "list");
+        JPanel empty = new JPanel(new GridBagLayout());
+        empty.setOpaque(false);
+        JPanel emptyStack = new JPanel(new GridLayout(3, 1, 0, 14));
+        emptyStack.setOpaque(false);
+        emptyLabel.setFont(NativeCoreTheme.UI.deriveFont(22f));
+        emptyLabel.setForeground(NativeCoreTheme.MUTED);
+        emptyStack.add(emptyLabel);
+        emptyStack.add(launchpadButton("Open a project folder", true, onBrowseFolder));
+        emptyStack.add(label("Expo and React Native CLI projects supported", 11, false, NativeCoreTheme.DIM));
+        empty.add(emptyStack);
+        projectBody.add(empty, "empty");
+        recent.add(projectBody);
+        page.add(recent);
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setOpaque(false);
+        footer.setBorder(new EmptyBorder(8, 0, 0, 0));
+        engineFooterLabel.setFont(NativeCoreTheme.UI.deriveFont(11f));
+        engineFooterLabel.setForeground(NativeCoreTheme.MUTED);
+        engineFooterLabel.setIconTextGap(7);
+        footer.add(engineFooterLabel, BorderLayout.WEST);
+        footer.add(label("↑ ↓ Select    Enter Open", 11, false, NativeCoreTheme.DIM), BorderLayout.EAST);
+        page.add(footer, BorderLayout.SOUTH);
         return page;
     }
 
     private void renderProjectRows() {
-        projectListPanel.removeAll();
-        String q = searchField.getText().trim().toLowerCase(Locale.ROOT);
-        int shown = 0;
-        for (Path p : allProjects) {
-            String name = p.getFileName() == null ? p.toString() : p.getFileName().toString();
-            String full = p.toString();
-            if (!q.isEmpty() && !name.toLowerCase(Locale.ROOT).contains(q) && !full.toLowerCase(Locale.ROOT).contains(q)) {
-                continue;
-            }
-            shown++;
-            String badge = sdkBadgeResolver != null ? sdkBadgeResolver.apply(p) : "";
-            projectListPanel.add(buildProjectRow(p, name, full, badge));
-            projectListPanel.add(Box.createVerticalStrut(3));
+        Path selected = projectList.getSelectedValue();
+        projectModel.clear();
+        String query = searchField.getText().strip().toLowerCase(Locale.ROOT);
+        for (Path path : allProjects) {
+            if (query.isEmpty() || path.toString().toLowerCase(Locale.ROOT).contains(query)) projectModel.addElement(path);
         }
-
-        if (shown == 0) {
-            JPanel empty = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 48));
-            empty.setOpaque(false);
-            JLabel lbl = new JLabel(q.isEmpty() ? "No recent React Native workspaces — click Open or New Project" : "No matching projects");
-            lbl.setFont(NativeCoreTheme.UI.deriveFont(12.5f));
-            lbl.setForeground(NativeCoreTheme.META_GRAY);
-            empty.add(lbl);
-            projectListPanel.add(empty);
-        }
-        projectListPanel.revalidate();
-        projectListPanel.repaint();
+        projectCount.setText(Integer.toString(projectModel.size()));
+        projectList.setSelectedValue(selected, false);
+        if (projectList.getSelectedIndex() < 0 && !projectModel.isEmpty()) projectList.setSelectedIndex(0);
+        emptyLabel.setText(query.isEmpty() ? "Your next app starts here." : "No projects match your search.");
+        ((CardLayout) projectBody.getLayout()).show(projectBody, projectModel.isEmpty() ? "empty" : "list");
     }
 
-    private JPanel buildProjectRow(Path path, String name, String fullPath, String sdkBadge) {
-        final float[] hover = {0f};
-        JPanel row = new JPanel(new BorderLayout(12, 0)) {
-            @Override protected void paintComponent(Graphics graphics) {
-                if (hover[0] > 0.01f) {
-                    Graphics2D g = (Graphics2D) graphics.create();
-                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g.setColor(NativeCoreTheme.blend(new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED_HOVER, hover[0]));
-                    g.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
-                    g.dispose();
-                }
-            }
-        };
-        row.setOpaque(false);
-        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 54));
-        row.setPreferredSize(new Dimension(520, 54));
-        row.setBorder(new EmptyBorder(8, 10, 8, 10));
-        row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+    private void openSelectedProject() {
+        Path selected = projectList.getSelectedValue();
+        if (selected != null) onOpenProject.accept(selected);
+    }
 
-        // Project Monogram Square Badge
-        Color badgeColor = BADGE_COLORS[Math.abs(name.hashCode()) % BADGE_COLORS.length];
-        String letter = name.isBlank() ? "N" : name.substring(0, 1).toUpperCase(Locale.ROOT);
-        JLabel monogram = new JLabel(letter, SwingConstants.CENTER) {
+    private Component renderProject(JList<? extends Path> list, Path path, int index, boolean selected, boolean focused) {
+        JPanel row = new JPanel(new BorderLayout(14, 0)) {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(badgeColor);
-                g.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
+                if (selected || index == hoveredProject) {
+                    g.setColor(selected ? NativeCoreTheme.SELECTION_BG : NativeCoreTheme.ELEVATED);
+                    g.fillRoundRect(0, 2, getWidth(), getHeight() - 4, 14, 14);
+                }
                 g.dispose();
-                super.paintComponent(graphics);
             }
         };
-        monogram.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(13f));
-        monogram.setForeground(Color.WHITE);
-        monogram.setPreferredSize(new Dimension(30, 30));
-
-        JPanel badgeWrap = new JPanel(new GridBagLayout());
-        badgeWrap.setOpaque(false);
-        badgeWrap.add(monogram);
-        row.add(badgeWrap, BorderLayout.WEST);
-
-        // Name + SDK metadata + path
-        JPanel info = new JPanel();
-        info.setLayout(new BoxLayout(info, BoxLayout.Y_AXIS));
+        row.setOpaque(false);
+        row.setBorder(new EmptyBorder(14, 12, 14, 10));
+        String name = path.getFileName() == null ? path.toString() : path.getFileName().toString();
+        String[] words = name.split("[-_\\s]+");
+        String monogram = name.isBlank() ? "NC" : name.substring(0, 1).toUpperCase(Locale.ROOT);
+        if (words.length > 1 && !words[words.length - 1].isEmpty()) monogram += words[words.length - 1].substring(0, 1).toUpperCase(Locale.ROOT);
+        JLabel avatar = new JLabel(ProjectHeaderTint.projectIcon(path, monogram, 42));
+        row.add(avatar, BorderLayout.WEST);
+        JPanel info = new JPanel(new GridLayout(2, 1, 0, 6));
         info.setOpaque(false);
-
-        JPanel topLine = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        topLine.setOpaque(false);
-        topLine.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel titleLbl = new JLabel(name);
-        titleLbl.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(13f));
-        titleLbl.setForeground(NativeCoreTheme.TEXT);
-        topLine.add(titleLbl);
-        if (sdkBadge != null && !sdkBadge.isBlank()) {
-            JLabel sdkLbl = new JLabel("   " + sdkBadge);
-            sdkLbl.setFont(NativeCoreTheme.UI.deriveFont(11f));
-            sdkLbl.setForeground(NativeCoreTheme.META_GRAY);
-            topLine.add(sdkLbl);
-        }
-
-        JLabel pathLbl = new JLabel(fullPath);
-        pathLbl.setFont(NativeCoreTheme.UI.deriveFont(11.5f));
-        pathLbl.setForeground(NativeCoreTheme.META_GRAY);
-        pathLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        info.add(topLine);
-        info.add(Box.createVerticalStrut(2));
-        info.add(pathLbl);
-        row.add(info, BorderLayout.CENTER);
-
-        // Subtle Remove from recent on hover
-        JButton removeBtn = NativeCoreTheme.iconButton(
-            "icons/close.svg", 12, "Remove from Recent Projects",
-            new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED, () -> onRemoveRecent.accept(path)
-        );
-        removeBtn.setVisible(false);
-        row.add(removeBtn, BorderLayout.EAST);
-
-        NativeCoreTheme.HoverFade anim = new NativeCoreTheme.HoverFade(row, p -> hover[0] = p);
-        row.addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) {
-                anim.setHovered(true);
-                removeBtn.setVisible(true);
-            }
-            @Override public void mouseExited(MouseEvent e) {
-                Point pt = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), row);
-                if (!row.contains(pt)) {
-                    anim.setHovered(false);
-                    removeBtn.setVisible(false);
-                }
-            }
-            @Override public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e)) onOpenProject.accept(path);
-            }
-        });
+        JPanel title = new JPanel(new BorderLayout(8, 0));
+        title.setOpaque(false);
+        title.add(label(name, 13, true, NativeCoreTheme.TEXT));
+        String sdk = sdkBadges.getOrDefault(path, "");
+        if (sdk != null && !sdk.isBlank()) title.add(label(sdk, 11, false, NativeCoreTheme.MUTED), BorderLayout.EAST);
+        info.add(title);
+        JLabel location = label(path.toString(), 11, false, NativeCoreTheme.MUTED);
+        location.setFont(NativeCoreTheme.MONO.deriveFont(10.5f));
+        info.add(location);
+        row.add(info);
+        JLabel close = new JLabel(selected || index == hoveredProject ? "×" : "", SwingConstants.CENTER);
+        close.setForeground(NativeCoreTheme.MUTED);
+        close.setFont(NativeCoreTheme.UI.deriveFont(18f));
+        close.setPreferredSize(new Dimension(20, 28));
+        row.add(close, BorderLayout.EAST);
         return row;
     }
 
     private static JButton launchpadButton(String text, boolean primary, Runnable action) {
-        final float[] hover = {0f};
-        Color bg = primary ? NativeCoreTheme.ELEVATED : NativeCoreTheme.ISLAND;
-        Color hoverBg = primary ? NativeCoreTheme.ELEVATED_HOVER : Color.decode("#23262E");
-        Color border = primary ? NativeCoreTheme.ELEVATED_ACTIVE : Color.decode("#30343F");
-
-        JButton btn = new JButton(text) {
-            @Override protected void paintComponent(Graphics graphics) {
-                Graphics2D g = (Graphics2D) graphics.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(NativeCoreTheme.blend(bg, hoverBg, hover[0]));
-                g.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
-                g.setColor(border);
-                g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
-                g.dispose();
-                super.paintComponent(graphics);
-            }
-        };
-        NativeCoreTheme.HoverFade anim = new NativeCoreTheme.HoverFade(btn, p -> hover[0] = p);
-        btn.addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) { anim.setHovered(true); }
-            @Override public void mouseExited(MouseEvent e) { anim.setHovered(false); }
-        });
-        btn.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(12f));
-        btn.setForeground(NativeCoreTheme.TEXT);
-        btn.setFocusPainted(false);
-        btn.setFocusable(false);
-        btn.setBorderPainted(false);
-        btn.setContentAreaFilled(false);
-        btn.setOpaque(false);
-        btn.setBorder(new EmptyBorder(0, 12, 0, 12));
-        btn.setPreferredSize(new Dimension(btn.getPreferredSize().width, 28));
-        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        btn.addActionListener(e -> action.run());
-        return btn;
+        JButton button = new JButton(text);
+        button.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(12f));
+        button.setBackground(primary ? NativeCoreTheme.ACCENT : NativeCoreTheme.ELEVATED);
+        button.setForeground(primary ? Color.WHITE : NativeCoreTheme.TEXT);
+        button.setMargin(new Insets(7, 13, 7, 13));
+        button.putClientProperty(FlatClientProperties.STYLE, "arc: 8; borderWidth: 0; focusWidth: 1");
+        button.addActionListener(event -> action.run());
+        return button;
     }
 
     private JPanel buildCustomizePage() {
         JPanel page = new JPanel(new BorderLayout(0, 16));
         page.setOpaque(false);
-        page.setBorder(new EmptyBorder(6, 26, 24, 26));
+        page.setBorder(new EmptyBorder(0, 0, 0, 0));
 
         JLabel title = new JLabel("Editor Preferences");
-        title.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(15f));
+        title.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(22f));
         title.setForeground(NativeCoreTheme.TEXT);
         page.add(title, BorderLayout.NORTH);
 
@@ -473,12 +466,12 @@ public final class LaunchpadPanel extends JPanel {
     private JPanel buildEnvironmentPage() {
         JPanel page = new JPanel(new BorderLayout(0, 14));
         page.setOpaque(false);
-        page.setBorder(new EmptyBorder(6, 26, 24, 26));
+        page.setBorder(new EmptyBorder(0, 0, 0, 0));
 
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
         JLabel title = new JLabel("SDK & Native Toolchain");
-        title.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(15f));
+        title.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(22f));
         title.setForeground(NativeCoreTheme.TEXT);
         top.add(title, BorderLayout.WEST);
         top.add(launchpadButton("Re-check", false, this::refreshEnvironment), BorderLayout.EAST);
@@ -506,9 +499,8 @@ public final class LaunchpadPanel extends JPanel {
                 rows.add(probeCommand("Node.js", "node", "-v"));
                 rows.add(probeCommand("npm CLI", "cmd", "/c", "npm", "-v"));
                 rows.add(probeCommand("Android ADB", "adb", "version"));
-                boolean dllExists = Files.isRegularFile(Path.of("nativecore-engine/build/libnativecore_engine.dll"))
-                    || Files.isRegularFile(Path.of("../nativecore-engine/build/libnativecore_engine.dll"));
-                rows.add(new String[]{"C++ Native Engine", dllExists ? "libnativecore_engine.dll" : "Not found", dllExists ? "OK" : "WARN"});
+                boolean dllExists = engineAvailable;
+                rows.add(new String[]{"C++ Native Engine", dllExists ? "libnativecore_engine.dll" : "Unavailable", dllExists ? "OK" : "WARN"});
                 return rows;
             }
 
@@ -545,26 +537,37 @@ public final class LaunchpadPanel extends JPanel {
     }
 
     private static String[] probeCommand(String label, String... cmd) {
+        Process process = null;
         try {
-            Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-            try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
+            process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            if (!process.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)) {
+                return new String[]{label, "Check timed out · try Re-check", "WARN"};
+            }
+            try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream()))) {
                 String line = reader.readLine();
-                p.waitFor();
-                if (line != null && !line.isBlank()) {
+                if (process.exitValue() == 0 && line != null && !line.isBlank()) {
                     return new String[]{label, line.trim(), "OK"};
                 }
             }
-        } catch (Exception ignored) { }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (java.io.IOException ignored) {
+        } finally {
+            if (process != null && process.isAlive()) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+            }
+        }
         return new String[]{label, "Not detected on PATH", "WARN"};
     }
 
     private JPanel buildKeymapPage() {
         JPanel page = new JPanel(new BorderLayout(0, 14));
         page.setOpaque(false);
-        page.setBorder(new EmptyBorder(6, 26, 24, 26));
+        page.setBorder(new EmptyBorder(0, 0, 0, 0));
 
         JLabel title = new JLabel("Keymap Quick Reference");
-        title.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(15f));
+        title.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(22f));
         title.setForeground(NativeCoreTheme.TEXT);
         page.add(title, BorderLayout.NORTH);
 
@@ -610,54 +613,4 @@ public final class LaunchpadPanel extends JPanel {
         return page;
     }
 
-    private static final class NavItem extends JPanel {
-        final String title;
-        private final JLabel label;
-        private boolean selected;
-        private float hover;
-
-        NavItem(String title, String iconRes, boolean selected, Runnable onClick) {
-            super(new FlowLayout(FlowLayout.LEFT, 10, 6));
-            this.title = title;
-            this.selected = selected;
-            setOpaque(false);
-            setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
-            setPreferredSize(new Dimension(200, 32));
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-
-            label = new JLabel(title, NativeCoreTheme.svg(iconRes, 15, selected ? Color.WHITE : NativeCoreTheme.ICON_DEFAULT), SwingConstants.LEFT);
-            label.setFont(selected ? NativeCoreTheme.UI_SEMIBOLD.deriveFont(13f) : NativeCoreTheme.UI.deriveFont(13f));
-            label.setForeground(selected ? Color.WHITE : NativeCoreTheme.TEXT);
-            label.setIconTextGap(9);
-            add(label);
-
-            NativeCoreTheme.HoverFade anim = new NativeCoreTheme.HoverFade(this, p -> hover = p);
-            addMouseListener(new MouseAdapter() {
-                @Override public void mouseEntered(MouseEvent e) { anim.setHovered(true); }
-                @Override public void mouseExited(MouseEvent e) { anim.setHovered(false); }
-                @Override public void mousePressed(MouseEvent e) {
-                    if (SwingUtilities.isLeftMouseButton(e)) onClick.run();
-                }
-            });
-        }
-
-        void setSelected(boolean selected) {
-            this.selected = selected;
-            label.setFont(selected ? NativeCoreTheme.UI_SEMIBOLD.deriveFont(13f) : NativeCoreTheme.UI.deriveFont(13f));
-            label.setForeground(selected ? Color.WHITE : NativeCoreTheme.TEXT);
-            repaint();
-        }
-
-        @Override protected void paintComponent(Graphics graphics) {
-            if (selected || hover > 0.01f) {
-                Graphics2D g = (Graphics2D) graphics.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(selected
-                    ? NativeCoreTheme.SELECTION_BG
-                    : NativeCoreTheme.blend(new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED_HOVER, hover));
-                g.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
-                g.dispose();
-            }
-        }
-    }
 }

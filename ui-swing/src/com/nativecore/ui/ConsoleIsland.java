@@ -63,13 +63,13 @@ public final class ConsoleIsland extends IslandCard {
         this.terminal = new PtyTerminalView(onTerminalInput, onTerminalResize);
 
         header.setOpaque(false);
-        header.setPreferredSize(new Dimension(1, 32));
+        header.setPreferredSize(new Dimension(1, NativeCoreTheme.uiInt("TabbedPane", "tabHeight")));
         header.setBorder(new EmptyBorder(0, 10, 0, 8));
 
-        JPanel tabsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        JPanel tabsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         tabsRow.setOpaque(false);
-        tabsRow.add(makeTab(Tab.METRO, "Metro Bundler", "icons/package.svg"));
-        tabsRow.add(makeTab(Tab.LOGCAT, "Device Logcat", "icons/stethoscope.svg"));
+        tabsRow.add(makeTab(Tab.METRO, "Metro", "icons/package.svg"));
+        tabsRow.add(makeTab(Tab.LOGCAT, "Logcat", "icons/stethoscope.svg"));
         tabsRow.add(makeTab(Tab.TERMINAL, "Terminal", "icons/terminal.svg"));
         header.add(tabsRow, BorderLayout.WEST);
 
@@ -83,7 +83,7 @@ public final class ConsoleIsland extends IslandCard {
             group.add(filterBtn);
             logcatFilters.add(filterBtn);
         }
-        logcatSearch.setPreferredSize(new Dimension(138, 22));
+        logcatSearch.setPreferredSize(new Dimension(96, 22));
         logcatSearch.setFont(NativeCoreTheme.UI.deriveFont(11.5f));
         logcatSearch.setBackground(NativeCoreTheme.ELEVATED);
         logcatSearch.setForeground(NativeCoreTheme.TEXT);
@@ -98,7 +98,7 @@ public final class ConsoleIsland extends IslandCard {
         logcatFilters.add(Box.createHorizontalStrut(4));
         logcatFilters.add(logcatSearch);
         logcatFilters.setVisible(false);
-        rightActions.add(logcatFilters);
+
 
         JButton clearBtn = NativeCoreTheme.iconButton(
             "icons/trash.svg", 14, "Clear Active Console",
@@ -116,6 +116,8 @@ public final class ConsoleIsland extends IslandCard {
 
         JPanel metroWrap = wrapScroll(metroLog);
         JPanel logcatWrap = wrapScroll(deviceLog);
+        logcatFilters.setBorder(new EmptyBorder(3, 0, 5, 0));
+        logcatWrap.add(logcatFilters, BorderLayout.NORTH);
 
         body.setOpaque(false);
         body.setBorder(new EmptyBorder(2, 8, 6, 8));
@@ -221,7 +223,7 @@ public final class ConsoleIsland extends IslandCard {
         this.collapsed = collapsed;
         body.setVisible(!collapsed);
         logcatFilters.setVisible(!collapsed && activeTab == Tab.LOGCAT);
-        header.setPreferredSize(new Dimension(1, collapsed ? COLLAPSED_HEIGHT : 32));
+        header.setPreferredSize(new Dimension(1, collapsed ? COLLAPSED_HEIGHT : NativeCoreTheme.uiInt("TabbedPane", "tabHeight")));
         collapseBtn.setIcon(NativeCoreTheme.svg(
             collapsed ? "icons/chevron-right.svg" : "icons/chevron-down.svg",
             14, NativeCoreTheme.ICON_DEFAULT
@@ -341,7 +343,7 @@ public final class ConsoleIsland extends IslandCard {
         TabChip(String label, String iconRes, Runnable onClick) {
             super(new BorderLayout(6, 0));
             setOpaque(false);
-            setBorder(new EmptyBorder(4, 8, 4, 8));
+            setBorder(new EmptyBorder(9, 8, 9, 8));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
             JLabel icon = new JLabel(NativeCoreTheme.svg(iconRes, 13, NativeCoreTheme.ICON_DEFAULT));
@@ -353,13 +355,16 @@ public final class ConsoleIsland extends IslandCard {
             add(title, BorderLayout.CENTER);
 
             HoverFade anim = new HoverFade(this, p -> hover = p);
-            addMouseListener(new MouseAdapter() {
+            MouseAdapter mouse = new MouseAdapter() {
                 @Override public void mouseEntered(MouseEvent e) { anim.setHovered(true); }
                 @Override public void mouseExited(MouseEvent e) { anim.setHovered(false); }
                 @Override public void mousePressed(MouseEvent e) {
                     if (SwingUtilities.isLeftMouseButton(e)) onClick.run();
                 }
-            });
+            };
+            addMouseListener(mouse);
+            title.addMouseListener(mouse);
+            icon.addMouseListener(mouse);
         }
 
         void setActive(boolean active) {
@@ -369,20 +374,10 @@ public final class ConsoleIsland extends IslandCard {
         }
 
         @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = (Graphics2D) graphics.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            if (hover > 0.01f && !active) {
-                g.setColor(NativeCoreTheme.blend(new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED, hover));
-                g.fillRoundRect(0, 2, getWidth(), getHeight() - 4, 10, 10);
-            }
-            if (active) {
-                g.setColor(NativeCoreTheme.TOOL_SELECTED_BG);
-                g.fillRoundRect(6, getHeight() - 3, Math.max(16, getWidth() - 12), 3, 3, 3);
-            }
-            g.dispose();
+            IslandsTabPainter.paint(graphics, getWidth(), getHeight(), active,
+                NativeCoreTheme.isWindowFocused(), hover > 0.01f);
         }
     }
-
     /** Crisp ANSI-aware monospace log pane with clickable file:line stack/bundle jumps. */
     private static final class LogView extends JTextPane {
         private static final java.util.regex.Pattern ANSI_SEQ = java.util.regex.Pattern.compile("\u001b\\[([0-9;]*)m");
