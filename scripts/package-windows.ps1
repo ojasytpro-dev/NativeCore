@@ -50,14 +50,15 @@ try {
     & (Join-Path $JdkHome 'bin/jpackage.exe') --type app-image --name NativeCore --app-version $Version --vendor NativeCore --description 'React Native and Expo IDE' --input $inputDir --main-jar NativeCore.jar --main-class nativecore.NativeCoreApp --runtime-image $runtime --dest $images --icon (Join-Path $repo 'src-tauri/icons/icon.ico') --java-options '--enable-native-access=ALL-UNNAMED' --java-options '-Dnativecore.home=$APPDIR' --java-options '-Dnativecore.engine=$APPDIR/core-server.exe' --java-options '-Dnativecore.library=$APPDIR/libnativecore_engine.dll'
     if ($LASTEXITCODE -ne 0) { throw 'Windows application image creation failed.' }
     $image = Join-Path $images 'NativeCore'
+    $imagePrefix = $image.TrimEnd('\', '/') + '\'
     $uninstall = Join-Path $stage 'uninstall-files.nsh'
     $lines = [System.Collections.Generic.List[string]]::new()
     Get-ChildItem -LiteralPath $image -Recurse -File | ForEach-Object {
-        $relative = [IO.Path]::GetRelativePath($image, $_.FullName)
+        $relative = $_.FullName.Substring($imagePrefix.Length)
         $lines.Add('Delete "$INSTDIR\' + $relative + '"')
     }
     Get-ChildItem -LiteralPath $image -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
-        $relative = [IO.Path]::GetRelativePath($image, $_.FullName)
+        $relative = $_.FullName.Substring($imagePrefix.Length)
         $lines.Add('RMDir "$INSTDIR\' + $relative + '"')
     }
     [IO.File]::WriteAllLines($uninstall, $lines)
