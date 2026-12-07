@@ -1,8 +1,8 @@
 # NativeCore
 
-NativeCore v0.3.0 is a Windows desktop IDE for React Native and Expo. The Swing + FlatLaf workbench starts a local Rust / Axum engine and embeds Android video through a C++20 JNI / JAWT renderer.
+NativeCore is a Windows desktop IDE for React Native and Expo. Its native workbench connects to a local Rust engine and embeds Android video through a C++20 device bridge.
 
-[Download the Windows installer](https://github.com/ojasytpro-dev/NativeCore/releases/download/v0.3.0/NativeCore_0.3.0_x64-setup.exe). The installer includes Java, the Rust server, and the native video libraries. Java, Rust, Python, and C++ build tools are unnecessary to launch the installed app. Node.js, project dependencies, and the Android SDK are needed for mobile development.
+[Download the Windows installer](https://github.com/ojasytpro-dev/NativeCore/releases/latest). The installer includes Java, the Rust server, and the native video libraries. Java, Rust, Python, and C++ build tools are unnecessary to launch the installed app. Node.js, project dependencies, and the Android SDK are needed for mobile development.
 
 The project tree, code editor, Metro / Logcat / Terminal console, and Running Devices dock have independent panel geometry. The console opens at 180px. The project header uses a shared cobalt palette for the test workspace.
 
@@ -21,7 +21,7 @@ cargo build --manifest-path core-server/Cargo.toml
 ./ui-swing/run.ps1
 ```
 
-Run the current IDE with `./gradlew.bat run` using JDK 21 or later and Rust. Gradle generates the Android Emulator protobuf bindings and builds the Rust engine. For a Windows x64 installer, build the JNI library with FFmpeg, make NSIS available, and run `./scripts/package-windows.ps1 -Version 0.3.1`. The installer includes the JetBrains Runtime, the Rust server, and the native device libraries. Node.js and Android SDK tools are needed for their respective React Native workflows.
+Run the current IDE with `./gradlew.bat run` using JDK 21 or later and Rust. Gradle generates the Android Emulator protobuf bindings and builds the Rust engine. For a Windows x64 installer, build the JNI library with FFmpeg, make NSIS available, and run `./scripts/package-windows.ps1 -Version 3.0.2`. The installer includes the JetBrains Runtime, the Rust server, and the native device libraries. Node.js and Android SDK tools are needed for their respective React Native workflows.
 
 To verify the native buffer independently, compile and run `nativecore-engine/smoke/NativeEngineSmoke.java` against `ui-swing/target/classes` and the built DLL. It asserts that a 390×844 RGBA demo frame arrives and that engine shutdown completes. For live verification, connect an online Android device, open a changing screen, then leave it still; the last frame should remain visible without an idle timeout. Disconnect and reconnect, then close the IDE and confirm the Rust child, Metro, and device socket stop.
 

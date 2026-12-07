@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$PlatformPath,
     [Parameter(Mandatory=$true)][string]$PluginDirectory,
-    [string]$Version='0.3.1',
+    [string]$Version='3.0.2',
     [string]$NativeDirectory=''
 )
 $ErrorActionPreference='Stop'
@@ -12,15 +12,18 @@ $sdk=(Resolve-Path -LiteralPath $PlatformPath).Path
 $plugin=(Resolve-Path -LiteralPath $PluginDirectory).Path
 $info=Get-Content -LiteralPath (Join-Path $sdk 'product-info.json') -Raw | ConvertFrom-Json
 if($info.productCode -ne 'IC'){throw 'NativeCore packaging requires the open-source Community distribution.'}
-$stage=Join-Path $repo ('build/nativecore-platform-'+[guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $stage | Out-Null
+# Stage outside OneDrive (in %LOCALAPPDATA%\NativeCore\staged-platform on Windows) so cloud sync never locks or slows JAR/DLL reads.
+$stageBase=if($env:LOCALAPPDATA){Join-Path $env:LOCALAPPDATA 'NativeCore'}else{Join-Path $repo 'build'}
+New-Item -ItemType Directory -Path $stageBase -Force | Out-Null
+# A running workbench can still read its JARs and DLLs after a new build is staged.
+$stage=Join-Path $stageBase ('staged-platform-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
 # Select plugins by their official IDs, then preserve their required dependency closure.
-# Core Java/JSON modules are essential to this Community platform build.
+# Keep only essentials for React Native / Expo development so startup remains lean and fast.
 $selected=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach($id in @('com.intellij.java','com.intellij.java.ide','com.intellij.modules.json',
-    'org.jetbrains.plugins.textmate','Git4Idea','com.intellij.properties','org.jetbrains.plugins.yaml',
-    'org.intellij.plugins.markdown','com.intellij.platform.images','org.toml.lang','org.editorconfig.editorconfigjetbrains')) {
+foreach($id in @('com.intellij.modules.json',
+    'org.jetbrains.plugins.textmate','Git4Idea','com.intellij.platform.images','org.editorconfig.editorconfigjetbrains')) {
     [void]$selected.Add($id)
 }
 $metadata=@()
@@ -61,7 +64,14 @@ do {
 } while($changed)
 
 foreach($item in Get-ChildItem -LiteralPath $sdk -Force | Where-Object Name -ne 'plugins') {
-    Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $stage $item.Name) -Recurse
+    if ($item.Name -eq 'jbr') {
+        $runtime = New-Item -ItemType Directory -Path (Join-Path $stage 'jbr')
+        # Keep the runtime image and licenses. JNI headers are only used to compile the engine.
+        Get-ChildItem -LiteralPath $item.FullName -Force | Where-Object Name -ne 'include' |
+            Copy-Item -Destination $runtime.FullName -Recurse
+    } else {
+        Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $stage $item.Name) -Recurse
+    }
 }
 $plugins=Join-Path $stage 'plugins'
 New-Item -ItemType Directory -Path $plugins | Out-Null
@@ -101,6 +111,9 @@ foreach($jar in Get-ChildItem -LiteralPath (Join-Path $stage 'lib') -Filter '*.j
         $writer=[IO.StreamWriter]::new($archive.CreateEntry('idea/IdeaApplicationInfo.xml').Open(),[Text.UTF8Encoding]::new($false))
         try {$writer.Write($descriptor)} finally {$writer.Dispose()}
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $repo 'ui-swing/resources/icons/nativecore.svg'),'nativecore.svg') | Out-Null
+        $logoEntry=$archive.GetEntry('nativecore.png')
+        if($logoEntry){$logoEntry.Delete()}
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $repo 'ui-swing/resources/branding/nativecore.png'),'nativecore.png') | Out-Null
         $patched++
     } finally {$archive.Dispose()}
 }
@@ -110,15 +123,34 @@ if(!$launch){throw 'Windows x64 launcher is unavailable in the selected platform
 $launcher=Join-Path $stage $launch.launcherPath
 # Native launcher paths stay relative to bin, as in the Community distribution.
 Copy-Item -LiteralPath $launcher -Destination (Join-Path $stage 'bin/nativecore64.exe')
-Copy-Item -LiteralPath (Join-Path $stage $launch.vmOptionsFilePath) -Destination (Join-Path $stage 'bin/nativecore64.exe.vmoptions')
+$vmTarget=Join-Path $stage 'bin/nativecore64.exe.vmoptions'
+Copy-Item -LiteralPath (Join-Path $stage $launch.vmOptionsFilePath) -Destination $vmTarget
+$vmLines=@(Get-Content -LiteralPath $vmTarget | Where-Object {
+    $_ -notmatch '^-XX:CICompilerCount=' -and $_ -notmatch '^-Xms' -and $_ -notmatch '^-Dide\.browser\.jcef\.enabled=' -and $_ -notmatch '^-Dwsl\.use\.remote\.agent\.for\.nio\.filesystem='
+})
+$vmLines=@('-Xms256m')+$vmLines+@(
+    '-Dide.browser.jcef.enabled=false',
+    '-Dwsl.use.remote.agent.for.nio.filesystem=false',
+    '-Dide.show.tips.on.startup.default.value=false',
+    '-Didea.initially.ask.config=false',
+    '-Djb.consents.confirmation.enabled=false',
+    '-Dide.updates.AutoCheckEnabled=false'
+)
+[IO.File]::WriteAllLines($vmTarget,$vmLines,[Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $repo 'ui-swing/resources/branding/nativecore.ico') -Destination (Join-Path $stage 'bin/nativecore.ico')
 Copy-Item -LiteralPath (Join-Path $repo 'ui-swing/resources/icons/nativecore.svg') -Destination (Join-Path $stage 'bin/nativecore.svg')
+& (Join-Path $PSScriptRoot 'set-launcher-icon.ps1') -Executable (Join-Path $stage 'bin/nativecore64.exe') -Icon (Join-Path $stage 'bin/nativecore.ico')
+# The platform can also fall back to the original bin icon filenames.
+Copy-Item -LiteralPath (Join-Path $stage 'bin/nativecore.ico') -Destination (Join-Path $stage 'bin/idea.ico') -Force
+Copy-Item -LiteralPath (Join-Path $stage 'bin/nativecore.svg') -Destination (Join-Path $stage 'bin/idea.svg') -Force
 $launch.launcherPath='bin/nativecore64.exe'
 $launch.vmOptionsFilePath='bin/nativecore64.exe.vmoptions'
-$launch.additionalJvmArguments=@($launch.additionalJvmArguments | Where-Object {$_ -notlike '-Didea.vendor.name=*' -and $_ -notlike '-Didea.paths.selector=*' -and $_ -ne '-Dsplash=true'})+@(
+$launch.additionalJvmArguments=@($launch.additionalJvmArguments | Where-Object {$_ -notlike '-Didea.vendor.name=*' -and $_ -notlike '-Didea.paths.selector=*' -and $_ -ne '-Dsplash=true' -and $_ -notlike '-Dwsl.use.remote.agent*'})+@(
     '-Didea.vendor.name=NativeCore',('-Didea.paths.selector=NativeCore'+$Version),
     '-Dintellij.platform.load.app.info.from.resources=true','-Didea.properties.file=%IDE_HOME%/bin/nativecore.properties',
     '-Didea.disable.collect.statistics=true','-Didea.suppress.statistics.report=true',
+    '-Dide.browser.jcef.enabled=false','-Dwsl.use.remote.agent.for.nio.filesystem=false',
+    '-Dide.updates.AutoCheckEnabled=false','-Dide.show.tips.on.startup.default.value=false',
     '--enable-native-access=ALL-UNNAMED')
 $info.name='NativeCore'
 $info.version=$Version

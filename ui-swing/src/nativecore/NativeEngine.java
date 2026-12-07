@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -48,7 +49,8 @@ final class NativeEngine {
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "nativecore-frame-worker"); thread.setDaemon(true); return thread;
     });
-    private final ByteBuffer pixels = ByteBuffer.allocateDirect(MAX_BYTES);
+    private volatile ScheduledFuture<?> pollTask;
+    private ByteBuffer pixels;
     private long lastSequence;
     private final java.util.concurrent.atomic.AtomicReference<PendingFrame> pendingFrame = new java.util.concurrent.atomic.AtomicReference<>();
     private final java.util.concurrent.atomic.AtomicBoolean deliveryQueued = new java.util.concurrent.atomic.AtomicBoolean();
@@ -62,8 +64,20 @@ final class NativeEngine {
     private Consumer<String> statusReceiver = line -> { };
     private String lastStatus = "";
 
-    NativeEngine() {
-        if (LOADED) worker.scheduleAtFixedRate(this::pollFrame, 0, 16, TimeUnit.MILLISECONDS);
+    NativeEngine() { }
+
+    private void ensurePolling() {
+        if (LOADED && pollTask == null) {
+            pollTask = worker.scheduleAtFixedRate(this::pollFrame, 0, 16, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void stopPolling() {
+        ScheduledFuture<?> task = pollTask;
+        if (task != null) {
+            task.cancel(false);
+            pollTask = null;
+        }
     }
     boolean available() { return LOADED; }
     String loadError() { return LOAD_ERROR; }
@@ -76,6 +90,7 @@ final class NativeEngine {
     CompletableFuture<Void> startEngine(DeviceConfig config) {
         if (!LOADED) return CompletableFuture.failedFuture(new IllegalStateException(LOAD_ERROR));
         return CompletableFuture.runAsync(() -> {
+            ensurePolling();
             nStart(config == null ? 0 : config.port(), config == null ? "" : config.token());
             lastSequence = 0;
             running = true;
@@ -83,11 +98,12 @@ final class NativeEngine {
     }
     CompletableFuture<Void> stopEngine() {
         if (!LOADED) return CompletableFuture.completedFuture(null);
-        return CompletableFuture.runAsync(() -> { running = false; nStop(); lastSequence = 0; }, worker);
+        return CompletableFuture.runAsync(() -> { running = false; stopPolling(); nStop(); lastSequence = 0; }, worker);
     }
     CompletableFuture<Void> startExternalFrames() {
         if (!LOADED) return CompletableFuture.failedFuture(new IllegalStateException(LOAD_ERROR));
         return CompletableFuture.runAsync(() -> {
+            ensurePolling();
             nStartExternal();
             lastSequence = 0;
             running = true;
@@ -144,6 +160,7 @@ final class NativeEngine {
     }
 
     private BufferedImage copyImage() {
+        if (pixels == null) pixels = ByteBuffer.allocateDirect(MAX_BYTES);
         long metadata = nCopyFrame(pixels);
         int width = (int) ((metadata >>> 16) & 0xffff), height = (int) (metadata & 0xffff);
         if (metadata == 0 || width < 1 || height < 1 || (long) width * height * 4 > MAX_BYTES) return null;
@@ -179,4 +196,196 @@ final class NativeEngine {
     private static native long nAttachCanvas(java.awt.Canvas canvas);
     private static native void nDetachCanvas();
     private static native void nBlitHwnd();
+    private static native String nSdkStatusJson();
+    private static native String nListDevicesJson();
+    private static native String nListAvdsJson();
+    private static native String nListSystemImagesJson();
+    private static native String nLaunchAvdJson(String name, boolean coldBoot, boolean docked);
+    private static native String nStopEmulatorJson(String serial);
+    private static native String nConnectAdbJson(String target);
+    private static native String nWipeAvdJson(String name);
+    private static native String nCreateAvdJson(String name, String sysImagePkg, String deviceProfile);
+    private static native String nDeleteAvdJson(String name);
+    private static native String nEmulatorEndpointJson(String serial);
+    private static native String nSkinLayoutJson(String skinPath);
+    private static native void nSetSkinMask(String maskPath, int cornerRadius);
+    private static native byte[] nDecodeImageRgba(String filePath, int[] outDims);
+    private static native void nShutdownEmulators();
+
+    public record AvdLaunchResult(boolean ok, String serial, int grpcPort, String error) {}
+
+    public record OpResult(boolean ok, String error) {}
+
+    public static BackendBridge.SdkStatus sdkStatus() {
+        var m = Json.object(Json.parse(nSdkStatusJson()));
+        return new BackendBridge.SdkStatus(
+            Json.string(m.get("sdkRoot")),
+            Json.string(m.get("adb")),
+            Json.string(m.get("emulator")),
+            Json.string(m.get("avdmanager")),
+            Json.string(m.get("avdHome")),
+            Json.bool(m.get("ready"))
+        );
+    }
+
+    public static java.util.List<BackendBridge.DeviceInfo> listDevices() {
+        java.util.List<BackendBridge.DeviceInfo> list = new java.util.ArrayList<>();
+        for (Object item : Json.array(Json.parse(nListDevicesJson()))) {
+            var m = Json.object(item);
+            list.add(new BackendBridge.DeviceInfo(
+                Json.string(m.get("id")),
+                Json.string(m.get("name")),
+                Json.string(m.get("kind")),
+                Json.string(m.get("state")),
+                Json.string(m.get("avdName")),
+                intVal(m.get("grpcPort"), 0),
+                Json.bool(m.get("managed"))
+            ));
+        }
+        return list;
+    }
+
+    public static java.util.List<BackendBridge.AvdInfo> listAvds() {
+        java.util.List<BackendBridge.AvdInfo> list = new java.util.ArrayList<>();
+        for (Object item : Json.array(Json.parse(nListAvdsJson()))) {
+            var m = Json.object(item);
+            list.add(new BackendBridge.AvdInfo(
+                Json.string(m.get("name")),
+                Json.string(m.get("displayName")),
+                Json.string(m.get("abi")),
+                Json.string(m.get("target")),
+                intVal(m.get("apiLevel"), 0),
+                Json.string(m.get("apiText")),
+                Json.string(m.get("androidVersion")),
+                Json.string(m.get("device")),
+                Json.string(m.get("resolution")),
+                intVal(m.get("ramMb"), 0),
+                Json.bool(m.get("playStore")),
+                Json.string(m.get("runningSerial")),
+                intVal(m.get("grpcPort"), 0),
+                Json.string(m.get("state")),
+                Json.string(m.get("skinName")),
+                Json.string(m.get("skinPath"))
+            ));
+        }
+        return list;
+    }
+
+    public static java.util.List<BackendBridge.SystemImageInfo> listSystemImages() {
+        java.util.List<BackendBridge.SystemImageInfo> list = new java.util.ArrayList<>();
+        for (Object item : Json.array(Json.parse(nListSystemImagesJson()))) {
+            var m = Json.object(item);
+            list.add(new BackendBridge.SystemImageInfo(
+                Json.string(m.get("pkg")),
+                Json.string(m.get("api")),
+                Json.string(m.get("tag")),
+                Json.string(m.get("abi")),
+                Json.string(m.get("display"))
+            ));
+        }
+        return list;
+    }
+
+    public static AvdLaunchResult launchAvd(String name, boolean coldBoot, boolean docked) {
+        var m = Json.object(Json.parse(nLaunchAvdJson(name == null ? "" : name, coldBoot, docked)));
+        return new AvdLaunchResult(
+            Json.bool(m.get("ok")),
+            Json.string(m.get("serial")),
+            intVal(m.get("grpcPort"), 0),
+            Json.string(m.get("error"))
+        );
+    }
+
+    public static OpResult stopEmulator(String serial) {
+        return parseOp(nStopEmulatorJson(serial == null ? "" : serial));
+    }
+
+    public static OpResult connectAdb(String target) {
+        return parseOp(nConnectAdbJson(target == null ? "" : target.trim()));
+    }
+
+    public static OpResult wipeAvd(String name) {
+        return parseOp(nWipeAvdJson(name == null ? "" : name));
+    }
+
+    public static OpResult createAvd(String name, String systemImagePkg, String deviceProfile) {
+        return parseOp(nCreateAvdJson(
+            name == null ? "" : name,
+            systemImagePkg == null ? "" : systemImagePkg,
+            deviceProfile == null ? "" : deviceProfile
+        ));
+    }
+
+    public static OpResult deleteAvd(String name) {
+        return parseOp(nDeleteAvdJson(name == null ? "" : name));
+    }
+
+    public static java.util.Optional<AndroidEmulators.Endpoint> emulatorEndpoint(String serial) {
+        if (serial == null || serial.isBlank()) return java.util.Optional.empty();
+        var m = Json.object(Json.parse(nEmulatorEndpointJson(serial)));
+        int port = intVal(m.get("port"), 0);
+        String token = Json.string(m.get("token"));
+        if (port <= 0 || token.isEmpty()) return java.util.Optional.empty();
+        return java.util.Optional.of(new AndroidEmulators.Endpoint(port, token));
+    }
+
+    public static BackendBridge.DeviceSkin loadSkin(String skinPath) {
+        if (skinPath == null || skinPath.isBlank()) return null;
+        var m = Json.object(Json.parse(nSkinLayoutJson(skinPath)));
+        int outerW = intVal(m.get("outerW"), 0);
+        int outerH = intVal(m.get("outerH"), 0);
+        int displayX = intVal(m.get("displayX"), 0);
+        int displayY = intVal(m.get("displayY"), 0);
+        int displayW = intVal(m.get("displayW"), 0);
+        int displayH = intVal(m.get("displayH"), 0);
+        int cornerRadius = intVal(m.get("cornerRadius"), 32);
+        String backPath = Json.string(m.get("backImage"));
+        String maskPath = Json.string(m.get("maskImage"));
+        if (outerW <= 0 || outerH <= 0 || displayW <= 0 || displayH <= 0 || backPath.isEmpty()) {
+            return null;
+        }
+        var backImg = decodeSkinImage(backPath);
+        if (backImg == null) return null;
+        var maskImg = maskPath.isEmpty() ? null : decodeSkinImage(maskPath);
+        return new BackendBridge.DeviceSkin(
+            Json.string(m.get("skinPath")),
+            outerW, outerH, displayX, displayY, displayW, displayH, cornerRadius,
+            backImg, maskImg, maskPath
+        );
+    }
+
+    public static void setSkinMask(String maskPath, int cornerRadius) {
+        nSetSkinMask(maskPath == null ? "" : maskPath, cornerRadius);
+    }
+
+    private static java.awt.image.BufferedImage decodeSkinImage(String filePath) {
+        int[] dims = new int[2];
+        byte[] rgba = nDecodeImageRgba(filePath, dims);
+        int w = dims[0], h = dims[1];
+        if (rgba == null || w <= 0 || h <= 0 || rgba.length < w * h * 4) return null;
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        int[] argb = new int[w * h];
+        for (int i = 0, p = 0; i < argb.length; i++, p += 4) {
+            int r = rgba[p] & 0xFF;
+            int g = rgba[p + 1] & 0xFF;
+            int b = rgba[p + 2] & 0xFF;
+            int a = rgba[p + 3] & 0xFF;
+            argb[i] = (a << 24) | (r << 16) | (g << 8) | b;
+        }
+        img.setRGB(0, 0, w, h, argb, 0, w);
+        return img;
+    }
+
+    public static void shutdownEmulators() {
+        nShutdownEmulators();
+    }
+
+    private static OpResult parseOp(String rawJson) {
+        var m = Json.object(Json.parse(rawJson));
+        return new OpResult(Json.bool(m.get("ok")), Json.string(m.get("error")));
+    }
+
+    private static int intVal(Object value, int fallback) {
+        return value instanceof Number n ? n.intValue() : fallback;
+    }
 }

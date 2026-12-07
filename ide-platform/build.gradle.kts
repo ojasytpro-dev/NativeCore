@@ -62,12 +62,42 @@ tasks.register("printPlatformPath") {
 
 tasks.register<Exec>("stageNativeCore") {
     dependsOn("prepareSandbox", ":buildRustEngine")
+    val sandbox = tasks.named<PrepareSandboxTask>("prepareSandbox")
+    val distributionPointer = rootProject.layout.buildDirectory.file("nativecore-platform.path")
+    val nativeDirectory = providers.gradleProperty("nativecore.nativeDirectory")
+        .map { rootProject.file(it) }
+        .orElse(rootProject.file("nativecore-engine/build"))
+
+    inputs.dir(sandbox.flatMap { it.pluginDirectory }.map { it.asFile.parentFile })
+    inputs.file(providers.provider {
+        tasks.named<RunIdeTask>("runIde").get().platformPath.resolve("product-info.json")
+    })
+    inputs.files(rootProject.fileTree(nativeDirectory) { include("*.dll"); exclude("*before-*", "*previous*") })
+    inputs.files(rootProject.files(
+        "scripts/stage-platform.ps1", "scripts/set-launcher-icon.ps1",
+        "core-server/target/release/core-server.exe", "LICENSE", "THIRD-PARTY-NOTICES.md",
+        "ui-swing/resources/icons/nativecore.svg", "ui-swing/resources/branding/nativecore.ico",
+        "ui-swing/resources/branding/nativecore.png"
+    ))
+    inputs.dir(rootProject.file("nativecore-engine/licenses"))
+    inputs.file(layout.projectDirectory.file("src/main/resources/idea/ApplicationInfo.xml"))
+    inputs.property("nativecore.version", project.version.toString())
+    inputs.property("nativecore.nativeDirectory", nativeDirectory.map { it.absolutePath })
+    outputs.file(distributionPointer)
+    outputs.upToDateWhen {
+        val pointer = distributionPointer.get().asFile
+        pointer.isFile && pointer.readText().trim().takeIf { it.isNotEmpty() }?.let { path ->
+            val image = rootProject.file(path)
+            listOf("bin/nativecore64.exe", "bin/nativecore.properties", "product-info.json", "jbr/lib/modules",
+                "plugins/ide-platform/native/core-server.exe").all { image.resolve(it).isFile }
+        } == true
+    }
+
     doFirst {
-        val sandbox = tasks.named<PrepareSandboxTask>("prepareSandbox").get()
         val arguments = mutableListOf("powershell.exe", "-NoProfile", "-File",
             rootProject.file("scripts/stage-platform.ps1").absolutePath,
             "-PlatformPath", tasks.named<RunIdeTask>("runIde").get().platformPath.toString(),
-            "-PluginDirectory", sandbox.pluginDirectory.get().asFile.absolutePath,
+            "-PluginDirectory", sandbox.get().pluginDirectory.get().asFile.absolutePath,
             "-Version", project.version.toString())
         providers.gradleProperty("nativecore.nativeDirectory").orNull?.let {
             arguments.addAll(listOf("-NativeDirectory", it))

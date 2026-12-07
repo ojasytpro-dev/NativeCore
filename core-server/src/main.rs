@@ -26,7 +26,8 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    net::TcpListener,
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
     sync::{Mutex, RwLock, broadcast},
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -170,6 +171,7 @@ async fn main() -> Result<()> {
         .route("/workspace", post(open_workspace))
         .route("/workspace/file", get(read_file).post(save_file))
         .route("/rn/routes", get(routes))
+        .route("/rn/project", get(project_info))
         .route("/metro/start", post(start_metro))
         .route("/metro/stop", post(stop_metro))
         .route("/rn/action", post(rn_action))
@@ -358,6 +360,11 @@ async fn routes(State(app): State<Shared>) -> Api<Vec<workspace::Route>> {
     ))
 }
 
+async fn project_info(State(app): State<Shared>) -> Api<workspace::ProjectInfo> {
+    let root = app.root().await?;
+    Ok(Json(workspace::project_info(&root).await?))
+}
+
 fn ok() -> Api<Value> {
     Ok(Json(json!({"ok":true})))
 }
@@ -368,6 +375,8 @@ struct MetroOptions {
     clear: bool,
     #[serde(default)]
     port: Option<u16>,
+    #[serde(default)]
+    web: bool,
 }
 
 async fn start_metro(State(app): State<Shared>, Json(options): Json<MetroOptions>) -> Api<Value> {
@@ -379,6 +388,9 @@ async fn launch_metro(app: &Engine, options: MetroOptions) -> Result<()> {
     let root = app.root().await?;
     let package = workspace::package(&root).await?;
     let expo = workspace::is_expo(&package);
+    if options.web && !expo {
+        return Err("Expo Web requires an Expo workspace.".into());
+    }
     let port = options.port.unwrap_or(8081);
     if port == 0 {
         return Err("Metro port must be greater than zero.".into());
@@ -403,6 +415,9 @@ async fn launch_metro(app: &Engine, options: MetroOptions) -> Result<()> {
             "--port",
             &port.to_string(),
         ]);
+    if options.web {
+        cmd.arg("--web");
+    }
     if options.clear {
         cmd.arg(if expo { "--clear" } else { "--reset-cache" });
     }
@@ -424,6 +439,33 @@ async fn finish(job: Job) -> Result<()> {
         .map_err(|_| "The previous process is still stopping.".into())
 }
 
+async fn trigger_metro_devtools(port: u16) -> bool {
+    for (method, path) in [("POST", "/open-debugger"), ("GET", "/open-debugger"), ("GET", "/open-devtools")] {
+        let Ok(Ok(mut stream)) = tokio::time::timeout(
+            Duration::from_millis(900),
+            TcpStream::connect(("127.0.0.1", port)),
+        )
+        .await
+        else {
+            return false;
+        };
+        let req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        if stream.write_all(req.as_bytes()).await.is_err() {
+            continue;
+        }
+        let mut buf = [0u8; 64];
+        if let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(900), stream.read(&mut buf)).await {
+            let head = String::from_utf8_lossy(&buf[..n]);
+            if head.contains(" 200 ") || head.contains(" 204 ") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[derive(Deserialize)]
 struct Action {
     action: String,
@@ -442,34 +484,58 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
                 MetroOptions {
                     clear: true,
                     port: None,
+                    web: false,
                 },
             )
             .await?;
             return ok();
         }
-        "run_android" | "prebuild_clean" | "doctor" => {
+        "run_android" | "prebuild_clean" | "doctor" | "npm_script" => {
             let root = app.root().await?;
             let mut task = app.task.lock().await;
             if task.as_ref().is_some_and(|job| !job.done.is_cancelled()) {
                 return Err("A project task is already running.".to_owned().into());
             }
-            let mut command = process::command("npx");
+            let package = workspace::package(&root).await?;
+            let expo = workspace::is_expo(&package);
+            let mut command = process::command(if input.action == "npm_script" { "npm" } else { "npx" });
             command.current_dir(workspace::strip_win_prefix(&root.to_string_lossy()));
             match input.action.as_str() {
                 "run_android" => {
                     if !android::valid_serial(serial) {
                         return Err("Select an online Android device.".to_owned().into());
                     }
-                    command.args(["--no-install", "expo", "run:android", "--device", serial]);
+                    if expo {
+                        command.args(["--no-install", "expo", "run:android", "--device", serial]);
+                    } else {
+                        command.args(["--no-install", "react-native", "run-android", "--deviceId", serial]);
+                    }
                 }
-                "prebuild_clean" => {
+                "prebuild_clean" if expo => {
                     command.args(["--no-install", "expo", "prebuild", "--clean"]);
                 }
-                _ => {
+                "doctor" if expo => {
                     command.args(["--yes", "expo-doctor"]);
                 }
+                "doctor" => {
+                    command.args(["--no-install", "react-native", "doctor"]);
+                }
+                "npm_script" => {
+                    let name = input.value.as_deref().unwrap_or_default();
+                    if name.starts_with('-') || !package["scripts"][name].is_string() {
+                        return Err("Choose a script from package.json.".to_owned().into());
+                    }
+                    command.args(["run", name]);
+                }
+                _ => return Err("Expo Prebuild requires an Expo workspace.".to_owned().into()),
             };
             *task = Some(app.command(command, "metro")?);
+            return ok();
+        }
+        "stop_project_task" => {
+            if let Some(job) = app.task.lock().await.take() {
+                finish(job).await?;
+            }
             return ok();
         }
         "logcat" => {
@@ -499,6 +565,7 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
             )
             .await?
         }
+        "metro_reverse" => android::args(serial, &["reverse", "tcp:8081", "tcp:8081"]).await?,
         "dev_menu" => android::args(serial, &["shell", "input", "keyevent", "82"]).await?,
         "dark" | "light" => {
             let mode = if input.action == "dark" { "yes" } else { "no" };
@@ -538,6 +605,78 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
             }
             *task = Some(app.command(command, "logcat")?);
             return ok();
+        }
+        "install_rn_pkg" => {
+            let pkg_spec = input.value.unwrap_or_default().trim().to_owned();
+            if pkg_spec.is_empty()
+                || pkg_spec.len() > 128
+                || pkg_spec.starts_with('-')
+                || pkg_spec.contains("..")
+                || !pkg_spec
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"@._/-".contains(&b))
+            {
+                return Err("Invalid React Native / npm package specification.".to_owned().into());
+            }
+            let root = app.root().await?;
+            let mut task = app.task.lock().await;
+            if task.as_ref().is_some_and(|job| !job.done.is_cancelled()) {
+                return Err("A project task is already running.".to_owned().into());
+            }
+            let package = workspace::package(&root).await?;
+            let expo = workspace::is_expo(&package);
+            let mut command = process::command(if expo { "npx" } else { "npm" });
+            command.current_dir(workspace::strip_win_prefix(&root.to_string_lossy()));
+            if expo {
+                command.args(["--no-install", "expo", "install", &pkg_spec]);
+            } else {
+                command.args(["install", &pkg_spec]);
+            }
+            *task = Some(app.command(command, "metro")?);
+            return ok();
+        }
+        "gradle_clean" => {
+            let root = app.root().await?;
+            let android_dir = root.join("android");
+            let gradlew_name = if cfg!(windows) { "gradlew.bat" } else { "./gradlew" };
+            let gradlew_file = if cfg!(windows) { android_dir.join("gradlew.bat") } else { android_dir.join("gradlew") };
+            if !gradlew_file.is_file() {
+                return Err("No android/gradlew wrapper found. Run Expo Prebuild or use a React Native CLI project.".to_owned().into());
+            }
+            let mut task = app.task.lock().await;
+            if task.as_ref().is_some_and(|job| !job.done.is_cancelled()) {
+                return Err("A project task is already running.".to_owned().into());
+            }
+            let mut command = process::command(gradlew_name);
+            command.current_dir(workspace::strip_win_prefix(&android_dir.to_string_lossy()));
+            command.arg("clean");
+            *task = Some(app.command(command, "metro")?);
+            return ok();
+        }
+        "open_devtools" => {
+            if trigger_metro_devtools(8081).await {
+                return Ok(Json(json!({"output": "Opened React Native DevTools via Metro (port 8081)."})));
+            }
+            if android::valid_serial(serial) {
+                android::args(serial, &["shell", "input", "keyevent", "82"]).await?
+            } else {
+                return Err("Start Metro or connect an Android device to open DevTools.".to_owned().into());
+            }
+        }
+        "clear_app_data" => {
+            let root = app.root().await?;
+            let mut app_id = input.value.unwrap_or_default().trim().to_owned();
+            if app_id.is_empty() {
+                app_id = workspace::project_info(&root).await?.android_package;
+            }
+            if app_id.is_empty()
+                || app_id.len() > 200
+                || !app_id.contains('.')
+                || !app_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
+            {
+                return Err("Specify an Android package ID (e.g. com.myapp) in app.json or build.gradle.".to_owned().into());
+            }
+            android::args(serial, &["shell", "pm", "clear", &app_id]).await?
         }
         _ => return Err("Unknown React Native action.".to_owned().into()),
     };

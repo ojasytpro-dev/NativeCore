@@ -31,7 +31,25 @@ public final class ConsoleIsland extends IslandCard {
     private final JPanel header = new JPanel(new BorderLayout());
     private final JPanel body = new JPanel(new CardLayout());
     private final Map<Tab, TabChip> tabChips = new EnumMap<>(Tab.class);
-    private final JPanel logcatFilters = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+    private final JPanel logcatFilters = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2)) {
+        @Override public Dimension getPreferredSize() {
+            int w = Math.max(180, getParent() != null && getParent().getWidth() > 0 ? getParent().getWidth() : getWidth());
+            if (w <= 0) w = 420;
+            int x = 4;
+            int rows = 1;
+            for (Component c : getComponents()) {
+                if (!c.isVisible()) continue;
+                int cw = c.getPreferredSize().width + 4;
+                if (x + cw > w && x > 4) {
+                    rows++;
+                    x = 4 + cw;
+                } else {
+                    x += cw;
+                }
+            }
+            return new Dimension(w, rows * 26 + 4);
+        }
+    };
     private final JButton collapseBtn;
 
     private final LogView metroLog;
@@ -40,6 +58,8 @@ public final class ConsoleIsland extends IslandCard {
 
     private final List<LogEntry> logcatEntries = new ArrayList<>();
     private final JTextField logcatSearch = new JTextField();
+    private final JPanel metroToolbar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+    private boolean metroControlsConfigured;
     private String logcatLevel = "Verbose";
     private Tab activeTab = Tab.METRO;
     private boolean collapsed;
@@ -99,6 +119,10 @@ public final class ConsoleIsland extends IslandCard {
         logcatFilters.add(logcatSearch);
         logcatFilters.setVisible(false);
 
+
+        metroToolbar.setOpaque(false);
+        metroToolbar.setVisible(false);
+        rightActions.add(metroToolbar);
 
         JButton clearBtn = NativeCoreTheme.iconButton(
             "icons/trash.svg", 14, "Clear Active Console",
@@ -196,6 +220,32 @@ public final class ConsoleIsland extends IslandCard {
         return btn;
     }
 
+    public void setMetroControls(Runnable startMetro, Runnable stopMetro, Runnable reloadJs) {
+        metroToolbar.removeAll();
+        metroControlsConfigured = startMetro != null || stopMetro != null || reloadJs != null;
+        if (startMetro != null) {
+            metroToolbar.add(NativeCoreTheme.iconButton(
+                "icons/play.svg", 13, "Start Metro Bundler",
+                new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED_HOVER, startMetro
+            ));
+        }
+        if (reloadJs != null) {
+            metroToolbar.add(NativeCoreTheme.iconButton(
+                "icons/refresh.svg", 13, "Reload JavaScript (R)",
+                new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED_HOVER, reloadJs
+            ));
+        }
+        if (stopMetro != null) {
+            metroToolbar.add(NativeCoreTheme.iconButton(
+                "icons/stop.svg", 12, "Stop Metro Bundler",
+                new Color(0, 0, 0, 0), NativeCoreTheme.ELEVATED_HOVER, stopMetro
+            ));
+        }
+        metroToolbar.setVisible(metroControlsConfigured && activeTab == Tab.METRO && !collapsed);
+        metroToolbar.revalidate();
+        metroToolbar.repaint();
+    }
+
     public void selectTab(Tab tab) {
         selectTab(tab, true);
     }
@@ -205,6 +255,7 @@ public final class ConsoleIsland extends IslandCard {
         tabChips.forEach((t, chip) -> chip.setActive(t == tab));
         ((CardLayout) body.getLayout()).show(body, tab.name());
         logcatFilters.setVisible(tab == Tab.LOGCAT && !collapsed);
+        metroToolbar.setVisible(metroControlsConfigured && tab == Tab.METRO && !collapsed);
         if (tab == Tab.TERMINAL && !collapsed) {
             SwingUtilities.invokeLater(terminal::requestFocusInWindow);
         }
@@ -223,6 +274,7 @@ public final class ConsoleIsland extends IslandCard {
         this.collapsed = collapsed;
         body.setVisible(!collapsed);
         logcatFilters.setVisible(!collapsed && activeTab == Tab.LOGCAT);
+        metroToolbar.setVisible(!collapsed && metroControlsConfigured && activeTab == Tab.METRO);
         header.setPreferredSize(new Dimension(1, collapsed ? COLLAPSED_HEIGHT : NativeCoreTheme.uiInt("TabbedPane", "tabHeight")));
         collapseBtn.setIcon(NativeCoreTheme.svg(
             collapsed ? "icons/chevron-right.svg" : "icons/chevron-down.svg",

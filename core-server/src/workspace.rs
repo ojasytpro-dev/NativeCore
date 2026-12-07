@@ -232,4 +232,184 @@ mod tests {
         assert!(read(&root, "../outside.tsx").is_err());
         Ok(())
     }
+
+    #[tokio::test]
+    async fn project_info_detects_expo_router_nativewind_and_android_package() -> Result<()> {
+        let temp = tempfile::tempdir().map_err(error)?;
+        let root = temp.path().canonicalize().map_err(error)?;
+        fs::create_dir_all(root.join("src/app")).map_err(error)?;
+        fs::write(
+            root.join("package.json"),
+            r#"{"name":"sample-rn","dependencies":{"expo":"~53.0.0","react-native":"0.79.0","expo-router":"^5.0.0","nativewind":"^4.1.0"}}"#,
+        )
+        .map_err(error)?;
+        fs::write(
+            root.join("app.json"),
+            r#"{"expo":{"scheme":"sampleapp","newArchEnabled":true,"android":{"package":"dev.nativecore.sample"}}}"#,
+        )
+        .map_err(error)?;
+        fs::write(root.join("tsconfig.json"), "{}").map_err(error)?;
+        let info = project_info(&root).await?;
+        assert!(info.expo);
+        assert_eq!(info.name, "sample-rn");
+        assert_eq!(info.router, "Expo Router");
+        assert_eq!(info.styling, "NativeWind");
+        assert_eq!(info.scheme, "sampleapp");
+        assert_eq!(info.android_package, "dev.nativecore.sample");
+        assert!(info.typescript);
+        assert!(info.new_arch);
+        assert_eq!(info.routes_dir, "src/app");
+        Ok(())
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInfo {
+    pub name: String,
+    pub expo: bool,
+    pub expo_version: String,
+    pub react_native_version: String,
+    pub router: String,
+    pub styling: String,
+    pub typescript: bool,
+    pub new_arch: bool,
+    pub scheme: String,
+    pub android_package: String,
+    pub routes_dir: String,
+    pub has_android_dir: bool,
+    pub dependencies: Vec<String>,
+    pub dependency_versions: std::collections::BTreeMap<String, String>,
+    pub scripts: std::collections::BTreeMap<String, String>,
+}
+
+fn dep_version(pkg: &serde_json::Value, name: &str) -> Option<String> {
+    pkg["dependencies"][name]
+        .as_str()
+        .or_else(|| pkg["devDependencies"][name].as_str())
+        .map(str::to_owned)
+}
+
+fn valid_android_package(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 200
+        && name.contains('.')
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
+}
+
+async fn read_gradle_application_id(root: &Path) -> Option<String> {
+    for rel in ["android/app/build.gradle.kts", "android/app/build.gradle"] {
+        let Ok(path) = resolve(root, rel) else { continue };
+        let Ok(src) = tokio::fs::read_to_string(path).await else { continue };
+        for line in src.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("applicationId") {
+                let candidate = rest
+                    .trim_start_matches(|c: char| c == '=' || c.is_whitespace())
+                    .trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace());
+                if valid_android_package(candidate) {
+                    return Some(candidate.to_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+pub async fn project_info(root: &Path) -> Result<ProjectInfo> {
+    let pkg = package(root).await?;
+    let expo = is_expo(&pkg);
+    let expo_version = dep_version(&pkg, "expo").unwrap_or_default();
+    let react_native_version = dep_version(&pkg, "react-native").unwrap_or_default();
+    let router = if dep_version(&pkg, "expo-router").is_some() {
+        "Expo Router"
+    } else if dep_version(&pkg, "@react-navigation/native").is_some() {
+        "React Navigation"
+    } else {
+        "None"
+    }
+    .to_owned();
+    let styling = if dep_version(&pkg, "nativewind").is_some() {
+        "NativeWind"
+    } else {
+        "StyleSheet"
+    }
+    .to_owned();
+    let typescript = resolve(root, "tsconfig.json").is_ok() || dep_version(&pkg, "typescript").is_some();
+
+    let mut scheme = expo_scheme(root).await.unwrap_or_default();
+    let mut android_package = String::new();
+    let mut new_arch = false;
+    if let Ok(path) = resolve(root, "app.json") {
+        if let Ok(bytes) = tokio::fs::read(path).await {
+            if let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                if let Some(p) = manifest["expo"]["android"]["package"].as_str() {
+                    if valid_android_package(p) {
+                        android_package = p.to_owned();
+                    }
+                }
+                new_arch = manifest["expo"]["newArchEnabled"].as_bool().unwrap_or(false);
+                if scheme.is_empty() {
+                    scheme = manifest["expo"]["scheme"].as_str().unwrap_or_default().to_owned();
+                }
+            }
+        }
+    }
+    if android_package.is_empty() {
+        android_package = read_gradle_application_id(root).await.unwrap_or_default();
+    }
+
+    let routes_dir = ["src/app", "app"]
+        .into_iter()
+        .find(|rel| resolve_entry(root, rel).is_ok_and(|p| p.is_dir()))
+        .unwrap_or_default()
+        .to_owned();
+    let has_android_dir = resolve_entry(root, "android").is_ok_and(|p| p.is_dir());
+
+    let mut dependencies = Vec::new();
+    let mut dependency_versions = std::collections::BTreeMap::new();
+    for section in ["dependencies", "devDependencies"] {
+        if let Some(map) = pkg[section].as_object() {
+            for (k, v) in map {
+                if !dependencies.contains(k) {
+                    dependencies.push(k.clone());
+                }
+                if let Some(ver) = v.as_str() {
+                    dependency_versions.entry(k.clone()).or_insert_with(|| ver.to_owned());
+                }
+            }
+        }
+    }
+    dependencies.sort();
+
+    let mut scripts = std::collections::BTreeMap::new();
+    if let Some(map) = pkg["scripts"].as_object() {
+        for (k, v) in map {
+            if let Some(cmd) = v.as_str() {
+                scripts.insert(k.clone(), cmd.to_owned());
+            }
+        }
+    }
+
+    Ok(ProjectInfo {
+        name: pkg["name"].as_str().unwrap_or("NativeCore App").to_owned(),
+        expo,
+        expo_version,
+        react_native_version,
+        router,
+        styling,
+        typescript,
+        new_arch,
+        scheme,
+        android_package,
+        routes_dir,
+        has_android_dir,
+        dependencies,
+        dependency_versions,
+        scripts,
+    })
 }

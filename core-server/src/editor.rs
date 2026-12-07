@@ -302,15 +302,34 @@ struct TsServerClient {
 }
 
 impl TsServerClient {
-    async fn spawn(workspace_root: &Path) -> Option<Arc<Self>> {
-        let tsserver_js = workspace_root
+    fn resolve_tsserver(workspace_root: &Path) -> Option<PathBuf> {
+        let local = workspace_root
             .join("node_modules")
             .join("typescript")
             .join("lib")
             .join("tsserver.js");
-        if !tsserver_js.is_file() {
-            return None;
+        if local.is_file() {
+            return Some(local);
         }
+        if let Some(home) = std::env::var_os("NATIVECORE_HOME").map(PathBuf::from) {
+            let bundled = home.join("node_modules").join("typescript").join("lib").join("tsserver.js");
+            if bundled.is_file() {
+                return Some(bundled);
+            }
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            for ancestor in exe.ancestors().skip(1).take(5) {
+                let candidate = ancestor.join("node_modules").join("typescript").join("lib").join("tsserver.js");
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    }
+
+    async fn spawn(workspace_root: &Path) -> Option<Arc<Self>> {
+        let tsserver_js = Self::resolve_tsserver(workspace_root)?;
         let clean_root = workspace::strip_win_prefix(&workspace_root.to_string_lossy());
         let mut cmd = process::command("node");
         cmd.current_dir(&clean_root)

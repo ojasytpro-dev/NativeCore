@@ -1,11 +1,16 @@
 package dev.nativecore.ide;
 
+import com.intellij.codeInsight.template.impl.TemplateSettings;
 import com.intellij.ide.plugins.PluginManagerCore;
+import com.intellij.openapi.actionSystem.ActionGroup;
+import com.intellij.openapi.actionSystem.ActionManager;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ApplicationNamesInfo;
 import com.intellij.openapi.application.ApplicationStarter;
 import com.intellij.openapi.editor.EditorFactory;
 import com.intellij.openapi.extensions.PluginId;
+import com.intellij.openapi.fileTypes.FileTypeManager;
+import com.intellij.openapi.fileTypes.PlainTextFileType;
 import nativecore.Json;
 import org.jetbrains.annotations.NotNull;
 import java.nio.file.Files;
@@ -25,6 +30,44 @@ public final class NativeCoreCheckStarter implements ApplicationStarter {
             if (!"NativeCore".equals(brand)) throw new IllegalStateException("Unexpected product name: " + brand);
             var languageClient = PluginManagerCore.getPlugin(PluginId.getId("com.redhat.devtools.lsp4ij"));
             if (languageClient == null || !languageClient.isEnabled()) throw new IllegalStateException("LSP4IJ is unavailable");
+            for (String id : List.of("com.intellij.java", "com.intellij.java.ide", "org.jetbrains.idea.maven", "org.jetbrains.plugins.gradle")) {
+                if (PluginManagerCore.getPlugin(PluginId.getId(id)) != null) {
+                    throw new IllegalStateException("Unexpected bundled plugin: " + id);
+                }
+            }
+            var actions = ActionManager.getInstance();
+            var newProject = actions.getAction("WelcomeScreen.CreateNewProject");
+            var welcome = (ActionGroup) actions.getAction("WelcomeScreen.DefaultNewProjectActionGroup");
+            if (!(newProject instanceof NewReactNativeProjectAction)
+                    || !List.of(welcome.getChildren(null)).contains(newProject)) {
+                throw new IllegalStateException("Welcome screen does not open the NativeCore project wizard");
+            }
+            if (actions.getAction("NativeCore.ShowDeviceManager") == null
+                    || actions.getAction("NativeCore.ShowDevices") == null
+                    || actions.getAction("NativeCore.ShowReactNative") == null
+                    || actions.getAction("NativeCore.NewReactNativeFile") == null
+                    || actions.getAction("NativeCore.GoToExpoRoute") == null
+                    || actions.getAction("NativeCore.DeviceTargetCombo") == null
+                    || actions.getAction("NativeCore.RunMenuEntries") == null
+                    || actions.getAction("NativeCore.ToolsMenuEntries") == null
+                    || actions.getAction("NativeCore.OpenDevTools") == null) {
+                throw new IllegalStateException("Missing NativeCore tool window, menu, or React Native actions");
+            }
+            var textmate = PluginManagerCore.getPlugin(PluginId.getId("org.jetbrains.plugins.textmate"));
+            if (textmate == null || !textmate.isEnabled()) throw new IllegalStateException("TextMate plugin is unavailable");
+            var fileTypes = FileTypeManager.getInstance();
+            for (String sample : List.of("App.tsx", "index.ts", "App.jsx", "index.js")) {
+                if (fileTypes.getFileTypeByFileName(sample) == PlainTextFileType.INSTANCE) {
+                    throw new IllegalStateException("Expected syntax-highlighted file type for " + sample);
+                }
+            }
+            var templates = TemplateSettings.getInstance();
+            for (String key : List.of("rnfe", "rnfes", "useState", "useEffect", "StyleSheet.create", "rnfl", "rnreanim", "nwcard", "exporoute")) {
+                if (templates.getTemplate(key, "NativeCore React Native") == null) {
+                    throw new IllegalStateException("Missing React Native live template: " + key);
+                }
+            }
+            NativeCoreStartupActivity.stripGlobalPromotions();
             String[] implementation = new String[1];
             ApplicationManager.getApplication().invokeAndWait(() -> {
                 var factory = EditorFactory.getInstance();

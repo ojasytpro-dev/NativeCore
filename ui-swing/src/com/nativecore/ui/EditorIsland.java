@@ -1233,42 +1233,22 @@ public final class EditorIsland extends IslandCard {
         JPanel stack = new JPanel();
         stack.setOpaque(false);
         stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
-        JLabel mark = new JLabel(new NativeCoreLogo(44));
-        mark.setAlignmentX(CENTER_ALIGNMENT);
-        stack.add(mark);
-        stack.add(Box.createVerticalStrut(18));
-        JLabel title = new JLabel("Ready when you are");
-        title.setFont(NativeCoreTheme.UI_SEMIBOLD.deriveFont(20f));
-        title.setForeground(NativeCoreTheme.TEXT);
-        title.setAlignmentX(CENTER_ALIGNMENT);
-        stack.add(title);
-        stack.add(Box.createVerticalStrut(8));
-        JLabel hint = new JLabel("Open a file from Project to get started.");
-        hint.setFont(NativeCoreTheme.UI.deriveFont(12f));
-        hint.setForeground(NativeCoreTheme.MUTED);
-        hint.setAlignmentX(CENTER_ALIGNMENT);
-        stack.add(hint);
-        stack.add(Box.createVerticalStrut(26));
-        JButton search = NativeCoreTheme.pillButton("Search files", NativeCoreTheme.svg("icons/search.svg", 14, Color.WHITE),
-            NativeCoreTheme.ACCENT, NativeCoreTheme.ACCENT_HOVER, Color.WHITE, NativeCoreTheme.UI_SEMIBOLD,
-            () -> searchAction.run());
-        search.setAlignmentX(CENTER_ALIGNMENT);
-        stack.add(search);
-        stack.add(Box.createVerticalStrut(28));
         for (String[] shortcut : new String[][] {
-            {"Search files and actions", "Ctrl+K"}, {"Project explorer", "Alt+1"},
-            {"Open terminal", "Alt+F12"}, {"Run on Android", "Shift+F10"}
+            {"Search files and actions", "Ctrl+K"},
+            {"Project view", "Alt+1"},
+            {"Terminal", "Alt+F12"},
+            {"Run on Android", "Shift+F10"}
         }) {
             JPanel row = new JPanel(new BorderLayout(24, 0));
             row.setOpaque(false);
-            row.setMaximumSize(new Dimension(286, 29));
-            row.setPreferredSize(new Dimension(286, 29));
+            row.setMaximumSize(new Dimension(260, 26));
+            row.setPreferredSize(new Dimension(260, 26));
             JLabel action = new JLabel(shortcut[0]);
-            action.setFont(NativeCoreTheme.UI.deriveFont(11.5f));
-            action.setForeground(NativeCoreTheme.DIM);
+            action.setFont(NativeCoreTheme.UI.deriveFont(12f));
+            action.setForeground(NativeCoreTheme.MUTED);
             JLabel keys = new JLabel(shortcut[1]);
-            keys.setFont(NativeCoreTheme.MONO.deriveFont(10.5f));
-            keys.setForeground(NativeCoreTheme.MUTED);
+            keys.setFont(NativeCoreTheme.MONO.deriveFont(11f));
+            keys.setForeground(NativeCoreTheme.DIM);
             row.add(action, BorderLayout.WEST);
             row.add(keys, BorderLayout.EAST);
             stack.add(row);

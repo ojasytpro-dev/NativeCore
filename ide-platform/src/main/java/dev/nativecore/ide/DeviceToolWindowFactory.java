@@ -17,7 +17,7 @@ public final class DeviceToolWindowFactory implements ToolWindowFactory, DumbAwa
         NativeCoreTheme.initializeFonts();
         NativeCoreProjectService session = NativeCoreProjectService.get(project);
         DeviceStageIsland panel = new DeviceStageIsland(session::connect,
-            () -> session.run(bridge -> bridge.startDemo()),
+            session::refreshDevices,
             () -> session.run(bridge -> bridge.stopStream()), session::refreshDevices,
             () -> session.run(bridge -> bridge.reloadJs()),
             () -> session.engine().thenAccept(bridge -> bridge.rotate()),

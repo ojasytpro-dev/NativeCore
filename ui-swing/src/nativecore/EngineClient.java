@@ -35,6 +35,7 @@ final class EngineClient implements AutoCloseable {
         token = HexFormat.of().formatHex(random);
         Path binary = locateEngine();
         ProcessBuilder builder = new ProcessBuilder(binary.toString(), Long.toString(ProcessHandle.current().pid()));
+        NodeToolchain.windowsNpmDirectory().ifPresent(bin -> NodeToolchain.addToPath(builder, bin));
         builder.environment().put("NATIVECORE_SESSION_TOKEN", token);
         process = builder.start();
         BufferedReader output = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));

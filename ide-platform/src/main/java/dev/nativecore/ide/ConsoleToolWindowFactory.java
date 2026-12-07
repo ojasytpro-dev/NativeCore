@@ -27,6 +27,11 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
                 if (target != null) new OpenFileDescriptor(project, target, Math.max(0, line - 1), 0).navigate(true);
             });
         session.attachConsole(panel);
+        panel.setMetroControls(
+            () -> session.run(bridge -> bridge.startMetro()),
+            () -> session.run(bridge -> bridge.stopMetro()),
+            () -> session.run(bridge -> bridge.reloadJs())
+        );
         session.run(bridge -> bridge.startTerminal(panel.terminalColumns(), panel.terminalRows()));
         window.getContentManager().addContent(ContentFactory.getInstance().createContent(panel, "", false));
     }

@@ -19,10 +19,51 @@ public final class BackendBridge {
     public record Device(String id, String name, String kind) {
         @Override public String toString() { return name + (kind.isBlank() ? "" : "  ·  " + kind); }
     }
+    public record SdkStatus(String sdkRoot, String adb, String emulator, String avdmanager, String avdHome, boolean ready) { }
+    public record DeviceInfo(String id, String name, String kind, String state, String avdName, int grpcPort, boolean managed) { }
+    public record AvdInfo(
+        String name, String displayName, String abi, String target, int apiLevel,
+        String apiText, String androidVersion,
+        String device, String resolution, int ramMb, boolean playStore,
+        String runningSerial, int grpcPort, String state,
+        String skinName, String skinPath
+    ) { }
+    public record DeviceSkin(
+        String skinPath,
+        int outerW, int outerH,
+        int displayX, int displayY,
+        int displayW, int displayH,
+        int cornerRadius,
+        java.awt.image.BufferedImage backImage,
+        java.awt.image.BufferedImage maskImage,
+        String maskPath
+    ) { }
+    public record SystemImageInfo(String pkg, String api, String tag, String abi, String display) { }
     public record DeviceFrame(int width, int height, long sequence, String status) { }
     public record Health(boolean metro, String branch) { }
     public record Log(String channel, String level, String text) { }
-    public record RouteNode(String name, String path, String file, List<RouteNode> children) { }
+    public record RouteNode(String name, String path, String file, List<RouteNode> children, String kind, boolean dynamic) {
+        public RouteNode(String name, String path, String file, List<RouteNode> children) {
+            this(name, path, file, children, "screen", false);
+        }
+    }
+    public record RnProjectInfo(
+        String name,
+        boolean expo,
+        String expoVersion,
+        String reactNativeVersion,
+        String router,
+        String styling,
+        boolean typescript,
+        boolean newArch,
+        String scheme,
+        String androidPackage,
+        String routesDir,
+        boolean hasAndroidDir,
+        List<String> dependencies,
+        Map<String, String> dependencyVersions,
+        Map<String, String> scripts
+    ) { }
     public record EditorDiagnostic(int line, int startOffset, int endOffset, boolean isError, String message,
                                    String quickFixLabel, String fixImportSymbol, String fixImportFrom, String source) { }
     public record JsxNode(String tag, String attrs, int depth, int line) { }
@@ -99,26 +140,103 @@ public final class BackendBridge {
         });
     }
     public CompletableFuture<List<Device>> devices() {
-        return api.get("/devices").thenApply(result -> {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!video.available()) return List.of();
             List<Device> devices = new ArrayList<>();
-            for (Object item : Json.array(result)) {
-                Map<String, Object> data = Json.object(item);
-                devices.add(new Device(Json.string(data.get("id")), Json.string(data.get("name")), Json.string(data.get("kind"))));
+            for (DeviceInfo d : NativeEngine.listDevices()) {
+                if ("device".equals(d.state()) || d.state().isEmpty()) {
+                    devices.add(new Device(d.id(), d.name(), d.kind()));
+                }
             }
             return devices;
-        });
+        }, deviceWorker);
+    }
+    public CompletableFuture<List<DeviceInfo>> detailedDevices() {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!video.available()) return List.of();
+            return NativeEngine.listDevices();
+        }, deviceWorker);
     }
     public CompletableFuture<List<String>> avds() {
         return CompletableFuture.supplyAsync(() -> {
+            if (!video.available()) return List.of();
             try { return emulators.avds(); }
             catch (IOException ex) { throw new java.io.UncheckedIOException(ex); }
-        });
+        }, deviceWorker);
+    }
+    public CompletableFuture<List<AvdInfo>> detailedAvds() {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!video.available()) return List.of();
+            return NativeEngine.listAvds();
+        }, deviceWorker);
+    }
+    public CompletableFuture<List<SystemImageInfo>> systemImages() {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!video.available()) return List.of();
+            return NativeEngine.listSystemImages();
+        }, deviceWorker);
+    }
+    public CompletableFuture<SdkStatus> sdkStatus() {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!video.available()) return new SdkStatus("", "", "", "", "", false);
+            return NativeEngine.sdkStatus();
+        }, deviceWorker);
+    }
+    public CompletableFuture<DeviceSkin> loadSkin(String skinPath) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!video.available() || skinPath == null || skinPath.isBlank()) return null;
+            return NativeEngine.loadSkin(skinPath);
+        }, deviceWorker);
+    }
+    public void applyHardwareSkinMask(String maskPath, int cornerRadius) {
+        if (video.available()) {
+            NativeEngine.setSkinMask(maskPath, cornerRadius);
+        }
     }
     public CompletableFuture<String> launchAvd(String name) {
+        return launchAvd(name, false, true);
+    }
+    public CompletableFuture<String> launchAvd(String name, boolean coldBoot, boolean docked) {
         return CompletableFuture.supplyAsync(() -> {
-            try { return emulators.launch(name); }
+            if (!video.available()) throw new IllegalStateException(video.loadError());
+            try { return emulators.launch(name, coldBoot, docked); }
             catch (IOException ex) { throw new java.io.UncheckedIOException(ex); }
-        });
+        }, deviceWorker);
+    }
+    public CompletableFuture<Void> stopEmulator(String serial) {
+        return CompletableFuture.runAsync(() -> {
+            if (!video.available()) throw new IllegalStateException(video.loadError());
+            NativeEngine.OpResult res = NativeEngine.stopEmulator(serial);
+            if (!res.ok()) throw new IllegalStateException(res.error().isEmpty() ? "Failed to stop " + serial : res.error());
+        }, deviceWorker);
+    }
+    public CompletableFuture<Void> connectAdb(String target) {
+        return CompletableFuture.runAsync(() -> {
+            if (!video.available()) throw new IllegalStateException(video.loadError());
+            NativeEngine.OpResult res = NativeEngine.connectAdb(target);
+            if (!res.ok()) throw new IllegalStateException(res.error().isEmpty() ? "adb connect failed for " + target : res.error());
+        }, deviceWorker);
+    }
+    public CompletableFuture<Void> wipeAvd(String name) {
+        return CompletableFuture.runAsync(() -> {
+            if (!video.available()) throw new IllegalStateException(video.loadError());
+            NativeEngine.OpResult res = NativeEngine.wipeAvd(name);
+            if (!res.ok()) throw new IllegalStateException(res.error().isEmpty() ? "Failed to wipe " + name : res.error());
+        }, deviceWorker);
+    }
+    public CompletableFuture<Void> createAvd(String name, String systemImagePkg, String deviceProfile) {
+        return CompletableFuture.runAsync(() -> {
+            if (!video.available()) throw new IllegalStateException(video.loadError());
+            NativeEngine.OpResult res = NativeEngine.createAvd(name, systemImagePkg, deviceProfile);
+            if (!res.ok()) throw new IllegalStateException(res.error().isEmpty() ? "Failed to create AVD " + name : res.error());
+        }, deviceWorker);
+    }
+    public CompletableFuture<Void> deleteAvd(String name) {
+        return CompletableFuture.runAsync(() -> {
+            if (!video.available()) throw new IllegalStateException(video.loadError());
+            NativeEngine.OpResult res = NativeEngine.deleteAvd(name);
+            if (!res.ok()) throw new IllegalStateException(res.error().isEmpty() ? "Failed to delete AVD " + name : res.error());
+        }, deviceWorker);
     }
     public Map<String, String> scripts(Path workspace) {
         try {
@@ -129,9 +247,15 @@ public final class BackendBridge {
         } catch (Exception ignored) { return Map.of(); }
     }
     public CompletableFuture<Void> startMetro() { return api.post("/metro/start", Map.of()).thenApply(ignored -> null); }
+    public CompletableFuture<Void> startExpoWeb() {
+        return api.post("/metro/start", Map.of("web", true)).thenApply(ignored -> null);
+    }
     public CompletableFuture<Void> stopMetro() { return api.post("/metro/stop", Map.of()).thenApply(ignored -> null); }
     public CompletableFuture<Void> action(String name, String serial) {
-        return api.post("/rn/action", Map.of("action", name, "serial", serial)).thenApply(ignored -> null);
+        return action(name, serial, "");
+    }
+    public CompletableFuture<Void> action(String name, String serial, String value) {
+        return api.post("/rn/action", Map.of("action", name, "serial", serial, "value", value)).thenApply(ignored -> null);
     }
     public CompletableFuture<Void> startTerminal(int columns, int rows) {
         return api.post("/terminal/start", Map.of("cols", columns, "rows", rows)).thenApply(ignored -> null);
@@ -149,10 +273,50 @@ public final class BackendBridge {
             return nodes;
         });
     }
+    public CompletableFuture<RnProjectInfo> projectInfo() {
+        return api.get("/rn/project").thenApply(result -> {
+            Map<String, Object> m = Json.object(result);
+            List<String> deps = new ArrayList<>();
+            for (Object item : Json.array(m.get("dependencies"))) {
+                String d = Json.string(item);
+                if (!d.isEmpty()) deps.add(d);
+            }
+            Map<String, String> depVersions = new LinkedHashMap<>();
+            Json.object(m.get("dependencyVersions")).forEach((k, v) -> depVersions.put(k, Json.string(v)));
+            Map<String, String> scripts = new LinkedHashMap<>();
+            Json.object(m.get("scripts")).forEach((k, v) -> scripts.put(k, Json.string(v)));
+            return new RnProjectInfo(
+                Json.string(m.get("name")),
+                Json.bool(m.get("expo")),
+                Json.string(m.get("expoVersion")),
+                Json.string(m.get("reactNativeVersion")),
+                Json.string(m.get("router")),
+                Json.string(m.get("styling")),
+                Json.bool(m.get("typescript")),
+                Json.bool(m.get("newArch")),
+                Json.string(m.get("scheme")),
+                Json.string(m.get("androidPackage")),
+                Json.string(m.get("routesDir")),
+                Json.bool(m.get("hasAndroidDir")),
+                deps,
+                depVersions,
+                scripts
+            );
+        });
+    }
     private static RouteNode parseRoute(Map<String, Object> data) {
         List<RouteNode> children = new ArrayList<>();
         for (Object item : Json.array(data.get("children"))) children.add(parseRoute(Json.object(item)));
-        return new RouteNode(Json.string(data.get("name")), Json.string(data.get("path")), Json.string(data.get("file")), children);
+        String kind = Json.string(data.get("kind"));
+        if (kind.isEmpty()) kind = "screen";
+        return new RouteNode(
+            Json.string(data.get("name")),
+            Json.string(data.get("path")),
+            Json.string(data.get("file")),
+            children,
+            kind,
+            Json.bool(data.get("dynamic"))
+        );
     }
     public CompletableFuture<Void> startStream(String serial) {
         if (!video.available()) return CompletableFuture.failedFuture(new IllegalStateException(video.loadError()));

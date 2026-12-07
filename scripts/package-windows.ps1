@@ -1,5 +1,5 @@
 param(
-    [string]$Version = '0.3.1',
+    [string]$Version = '3.0.2',
     [string]$JdkHome = $env:JAVA_HOME,
     [string]$NativeDirectory = '',
     [string]$Makensis = '',

@@ -48,10 +48,7 @@ public final class TopCommandBar extends JPanel {
         branchLabel.setFont(NativeCoreTheme.UI.deriveFont(12f));
         branchLabel.setForeground(NativeCoreTheme.MUTED);
         left.add(branchLabel);
-        sdkLabel.setFont(NativeCoreTheme.UI.deriveFont(11f));
-        sdkLabel.setForeground(NativeCoreTheme.DIM);
-        sdkLabel.setBorder(new EmptyBorder(0, 5, 0, 0));
-        left.add(sdkLabel);
+        sdkLabel.setVisible(false);
         add(left, BorderLayout.WEST);
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));

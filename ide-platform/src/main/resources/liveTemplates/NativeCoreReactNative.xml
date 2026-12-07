@@ -1,0 +1,84 @@
+<templateSet group="NativeCore React Native">
+    <template name="rnfe" value="import { Text, View } from 'react-native';&#10;&#10;export default function $NAME$() {&#10;  return (&#10;    &lt;View&gt;&#10;      &lt;Text&gt;$NAME$&lt;/Text&gt;&#10;    &lt;/View&gt;&#10;  );&#10;}&#10;$END$" description="React Native functional component export" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;Screen&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnfes" value="import { StyleSheet, Text, View } from 'react-native';&#10;&#10;export default function $NAME$() {&#10;  return (&#10;    &lt;View style={styles.container}&gt;&#10;      &lt;Text&gt;$NAME$&lt;/Text&gt;&#10;    &lt;/View&gt;&#10;  );&#10;}&#10;&#10;const styles = StyleSheet.create({&#10;  container: {&#10;    flex: 1,&#10;    alignItems: 'center',&#10;    justifyContent: 'center',&#10;  },&#10;});&#10;$END$" description="React Native functional component export with StyleSheet" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;Screen&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="useState" value="const [$STATE$, set$SETTER$] = useState($INITIAL$);$END$" description="React useState hook" toReformat="false" toShortenFQNames="false">
+        <variable name="STATE" expression="" defaultValue="&quot;value&quot;" alwaysStopAt="true"/>
+        <variable name="SETTER" expression="capitalize(STATE)" defaultValue="&quot;Value&quot;" alwaysStopAt="false"/>
+        <variable name="INITIAL" expression="" defaultValue="&quot;null&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="useEffect" value="useEffect(() =&gt; {&#10;  $END$&#10;}, [$DEPS$]);" description="React useEffect hook" toReformat="false" toShortenFQNames="false">
+        <variable name="DEPS" expression="" defaultValue="" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="StyleSheet.create" value="const styles = StyleSheet.create({&#10;  $NAME$: {&#10;    flex: 1,&#10;    $END$&#10;  },&#10;});" description="React Native StyleSheet.create block" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;container&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnstyle" value="const styles = StyleSheet.create({&#10;  container: {&#10;    flex: 1,&#10;    $END$&#10;  },&#10;});" description="React Native StyleSheet" toReformat="false" toShortenFQNames="false">
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnpress" value="&lt;Pressable accessibilityRole=&quot;button&quot; onPress={$HANDLER$}&gt;&#10;  &lt;Text&gt;$LABEL$&lt;/Text&gt;&#10;&lt;/Pressable&gt;$END$" description="Accessible React Native pressable" toReformat="false" toShortenFQNames="false">
+        <variable name="HANDLER" expression="" defaultValue="&quot;handlePress&quot;" alwaysStopAt="true"/>
+        <variable name="LABEL" expression="" defaultValue="&quot;Continue&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="expolink" value="&lt;Link href=&quot;$ROUTE$&quot;&gt;$LABEL$&lt;/Link&gt;$END$" description="Expo Router link" toReformat="false" toShortenFQNames="false">
+        <variable name="ROUTE" expression="" defaultValue="&quot;/&quot;" alwaysStopAt="true"/>
+        <variable name="LABEL" expression="" defaultValue="&quot;Open&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnfl" value="&lt;FlatList&#10;  data={$DATA$}&#10;  keyExtractor={(item, index) =&gt; String(index)}&#10;  renderItem={({ item }) =&gt; (&#10;    $END$&#10;  )}&#10;/&gt;" description="React Native FlatList component" toReformat="false" toShortenFQNames="false">
+        <variable name="DATA" expression="" defaultValue="&quot;items&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnscroll" value="&lt;ScrollView contentContainerStyle={styles.$STYLE$} showsVerticalScrollIndicator={false}&gt;&#10;  $END$&#10;&lt;/ScrollView&gt;" description="React Native ScrollView" toReformat="false" toShortenFQNames="false">
+        <variable name="STYLE" expression="" defaultValue="&quot;content&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnmodal" value="&lt;Modal visible={$VISIBLE$} transparent animationType=&quot;fade&quot; onRequestClose={() =&gt; $CLOSE$}&gt;&#10;  &lt;View style={styles.backdrop}&gt;&#10;    $END$&#10;  &lt;/View&gt;&#10;&lt;/Modal&gt;" description="React Native Modal dialog" toReformat="false" toShortenFQNames="false">
+        <variable name="VISIBLE" expression="" defaultValue="&quot;visible&quot;" alwaysStopAt="true"/>
+        <variable name="CLOSE" expression="" defaultValue="&quot;setVisible(false)&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnsafe" value="&lt;SafeAreaView style={{ flex: 1 }}&gt;&#10;  $END$&#10;&lt;/SafeAreaView&gt;" description="SafeAreaView container" toReformat="false" toShortenFQNames="false">
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnimg" value="&lt;Image source={{ uri: $URI$ }} style={styles.$STYLE$} resizeMode=&quot;cover&quot; /&gt;$END$" description="React Native Image with URI" toReformat="false" toShortenFQNames="false">
+        <variable name="URI" expression="" defaultValue="&quot;imageUrl&quot;" alwaysStopAt="true"/>
+        <variable name="STYLE" expression="" defaultValue="&quot;image&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rninput" value="&lt;TextInput&#10;  value={$VALUE$}&#10;  onChangeText={$ONCHANGE$}&#10;  placeholder=&quot;$PLACEHOLDER$&quot;&#10;  placeholderTextColor=&quot;#6F737A&quot;&#10;  style={styles.$STYLE$}&#10;/&gt;$END$" description="React Native controlled TextInput" toReformat="false" toShortenFQNames="false">
+        <variable name="VALUE" expression="" defaultValue="&quot;text&quot;" alwaysStopAt="true"/>
+        <variable name="ONCHANGE" expression="" defaultValue="&quot;setText&quot;" alwaysStopAt="true"/>
+        <variable name="PLACEHOLDER" expression="" defaultValue="&quot;Type here...&quot;" alwaysStopAt="true"/>
+        <variable name="STYLE" expression="" defaultValue="&quot;input&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnreanim" value="const $VAL$ = useSharedValue($INITIAL$);&#10;const $STYLE$ = useAnimatedStyle(() =&gt; ({&#10;  transform: [{ scale: $VAL$.value }],&#10;}));$END$" description="Reanimated useSharedValue + useAnimatedStyle" toReformat="false" toShortenFQNames="false">
+        <variable name="VAL" expression="" defaultValue="&quot;scale&quot;" alwaysStopAt="true"/>
+        <variable name="INITIAL" expression="" defaultValue="&quot;1&quot;" alwaysStopAt="true"/>
+        <variable name="STYLE" expression="" defaultValue="&quot;animatedStyle&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="nwcard" value="&lt;View className=&quot;rounded-2xl bg-zinc-900 p-4 border border-zinc-800&quot;&gt;&#10;  &lt;Text className=&quot;text-base font-semibold text-white&quot;&gt;$TITLE$&lt;/Text&gt;&#10;  $END$&#10;&lt;/View&gt;" description="NativeWind Tailwind card component" toReformat="false" toShortenFQNames="false">
+        <variable name="TITLE" expression="" defaultValue="&quot;Card Title&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="exporoute" value="import { Stack, useLocalSearchParams } from 'expo-router';&#10;import { StyleSheet, Text, View } from 'react-native';&#10;&#10;export default function $NAME$Screen() {&#10;  const params = useLocalSearchParams();&#10;  return (&#10;    &lt;View style={styles.container}&gt;&#10;      &lt;Stack.Screen options={{ title: '$TITLE$' }} /&gt;&#10;      &lt;Text&gt;$TITLE$: {JSON.stringify(params)}&lt;/Text&gt;&#10;    &lt;/View&gt;&#10;  );&#10;}&#10;&#10;const styles = StyleSheet.create({&#10;  container: { flex: 1, alignItems: 'center', justifyContent: 'center' },&#10;});$END$" description="Expo Router screen with Stack.Screen and route params" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;Detail&quot;" alwaysStopAt="true"/>
+        <variable name="TITLE" expression="" defaultValue="&quot;Details&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rncontext" value="import { createContext, useContext, type ReactNode } from 'react';&#10;&#10;const $NAME$Context = createContext&lt;null&gt;(null);&#10;&#10;export function $NAME$Provider({ children }: { children: ReactNode }) {&#10;  return &lt;$NAME$Context.Provider value={null}&gt;{children}&lt;/$NAME$Context.Provider&gt;;&#10;}&#10;&#10;export function use$NAME$() {&#10;  return useContext($NAME$Context);&#10;}$END$" description="React Context + Provider + custom hook" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;App&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+</templateSet>

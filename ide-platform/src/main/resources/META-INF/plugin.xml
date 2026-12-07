@@ -2,21 +2,43 @@
     <id>dev.nativecore.ide</id>
     <name>NativeCore</name>
     <vendor>NativeCore</vendor>
-    <description>React Native and Expo development with the NativeCore Rust engine and native Android device bridge.</description>
+    <description>React Native and Expo Studio IDE powered by the NativeCore Rust engine and C++20 Android device engine.</description>
     <depends>com.intellij.modules.platform</depends>
     <depends>org.jetbrains.plugins.textmate</depends>
     <depends>com.redhat.devtools.lsp4ij</depends>
 
     <extensions defaultExtensionNs="com.intellij">
+        <configurationType implementation="dev.nativecore.ide.ReactNativeConfigurationType"/>
+        <programRunner implementation="dev.nativecore.ide.ReactNativeProgramRunner"/>
+        <codeInsight.lineMarkerProvider language="" implementationClass="dev.nativecore.ide.ReactNativeLineMarkerProvider"/>
+        <iconProvider implementation="dev.nativecore.ide.ReactNativeIconProvider" order="first"/>
+        <projectConfigurable groupId="tools" id="dev.nativecore.settings" displayName="React Native &amp; Expo"
+                             instance="dev.nativecore.ide.ReactNativeConfigurable"/>
+
         <toolWindow id="Running Devices" anchor="right" icon="icons/smartphone.svg"
                     factoryClass="dev.nativecore.ide.DeviceToolWindowFactory"/>
+        <toolWindow id="Device Manager" anchor="right" secondary="true" icon="icons/android.svg"
+                    factoryClass="dev.nativecore.ide.DeviceManagerToolWindowFactory"/>
         <toolWindow id="NativeCore Console" anchor="bottom" icon="icons/terminal.svg"
                     factoryClass="dev.nativecore.ide.ConsoleToolWindowFactory"/>
         <toolWindow id="Expo Routes" anchor="left" icon="icons/route-screen.svg"
                     factoryClass="dev.nativecore.ide.RoutesToolWindowFactory"/>
+        <toolWindow id="React Native" stripeTitle="Packages" anchor="left" secondary="true" icon="icons/package.svg"
+                    factoryClass="dev.nativecore.ide.ReactNativeToolWindowFactory"/>
+
+        <liveTemplateContext contextId="NATIVECORE_RN" implementation="dev.nativecore.ide.ReactNativeTemplateContext"/>
+        <defaultLiveTemplates file="/liveTemplates/NativeCoreReactNative.xml"/>
+        <postStartupActivity implementation="dev.nativecore.ide.NativeCoreStartupActivity"/>
         <notificationGroup id="NativeCore" displayType="BALLOON"/>
+        <statusBarWidgetFactory id="NativeCoreReactNativeStatus"
+                                implementation="dev.nativecore.ide.NativeCoreStatusBarWidgetFactory"
+                                order="first"/>
         <appStarter id="nativecoreCheck" implementation="dev.nativecore.ide.NativeCoreCheckStarter"/>
     </extensions>
+
+    <applicationListeners>
+        <listener class="dev.nativecore.ide.NativeCoreStartupActivity" topic="com.intellij.ide.AppLifecycleListener"/>
+    </applicationListeners>
 
     <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
         <server id="nativecore.typescript" name="NativeCore React Native &amp; Expo"
@@ -30,19 +52,110 @@
     </extensions>
 
     <actions>
-        <group id="NativeCore.Menu" text="NativeCore" popup="true">
-            <add-to-group group-id="MainMenu" anchor="before" relative-to-action="HelpMenu"/>
-            <action id="NativeCore.StartMetro" class="dev.nativecore.ide.NativeCoreActions$StartMetro" text="Start Metro"/>
-            <action id="NativeCore.StopMetro" class="dev.nativecore.ide.NativeCoreActions$StopMetro" text="Stop Metro"/>
-            <action id="NativeCore.RunAndroid" class="dev.nativecore.ide.NativeCoreActions$RunAndroid" text="Run Android"/>
-            <action id="NativeCore.Reload" class="dev.nativecore.ide.NativeCoreActions$Reload" text="Reload JavaScript"/>
+        <action id="WelcomeScreen.CreateNewProject"
+                class="dev.nativecore.ide.NewReactNativeProjectAction" text="New React Native Project">
+            <add-to-group group-id="NewProjectOrModuleGroup" anchor="first"/>
+        </action>
+        <action id="NativeCore.NewReactNativeFile"
+                class="dev.nativecore.ide.NewReactNativeFileAction"
+                icon="icons/file-tsx.svg"
+                text="React Native Screen / Component"
+                description="Generate a React Native component, Expo Router screen, or hook">
+            <add-to-group group-id="NewGroup" anchor="first"/>
+        </action>
+        <action id="NativeCore.GoToExpoRoute"
+                class="dev.nativecore.ide.GoToExpoRouteAction"
+                icon="icons/route-screen.svg"
+                text="Expo Route..."
+                description="Jump directly to any Expo Router screen by URL path">
+            <add-to-group group-id="GoToMenu" anchor="first"/>
+        </action>
+        <action id="NativeCore.DeviceTargetCombo"
+                class="dev.nativecore.ide.DeviceTargetComboAction"
+                icon="icons/smartphone.svg"
+                text="Target Device"
+                description="Select active Android device or launch emulator"/>
+        <action id="NativeCore.Help" class="dev.nativecore.ide.NativeCoreActions$Help" text="NativeCore Documentation">
+            <add-to-group group-id="HelpMenu" anchor="first"/>
+        </action>
+
+        <action id="NativeCore.StartMetro" class="dev.nativecore.ide.NativeCoreActions$StartMetro"
+                icon="icons/play.svg" text="Start Metro Bundler" description="Start Metro bundler on port 8081"/>
+        <action id="NativeCore.StopMetro" class="dev.nativecore.ide.NativeCoreActions$StopMetro"
+                icon="icons/stop.svg" text="Stop Metro Bundler" description="Stop Metro bundler"/>
+        <action id="NativeCore.RunAndroid" class="dev.nativecore.ide.NativeCoreActions$RunAndroid"
+                icon="icons/android.svg" text="Run on Android" description="Build and launch app on active Android device"/>
+        <action id="NativeCore.Reload" class="dev.nativecore.ide.NativeCoreActions$Reload"
+                icon="icons/refresh.svg" text="Reload JavaScript (Fast Refresh)" description="Trigger Fast Refresh / JS bundle reload"/>
+        <action id="NativeCore.ClearCache" class="dev.nativecore.ide.NativeCoreActions$ClearCache"
+                icon="icons/refresh.svg" text="Restart Metro with Clean Cache"/>
+        <action id="NativeCore.Doctor" class="dev.nativecore.ide.NativeCoreActions$Doctor"
+                icon="icons/stethoscope.svg" text="Check React Native Setup (Doctor)"/>
+        <action id="NativeCore.StartExpoWeb" class="dev.nativecore.ide.NativeCoreActions$StartExpoWeb" text="Start Expo Web"/>
+        <action id="NativeCore.Prebuild" class="dev.nativecore.ide.NativeCoreActions$Prebuild" text="Expo Prebuild (Regenerate Native)"/>
+        <action id="NativeCore.PackageScripts" class="dev.nativecore.ide.NativeCoreActions$PackageScripts"
+                icon="icons/package.svg" text="Run Package Script..."/>
+        <action id="NativeCore.StopProjectTask" class="dev.nativecore.ide.NativeCoreActions$StopProjectTask"
+                icon="icons/stop.svg" text="Stop Active React Native Task"/>
+        <action id="NativeCore.ConnectMetro" class="dev.nativecore.ide.NativeCoreActions$ConnectMetro" text="Reverse Metro Port (8081)"/>
+        <action id="NativeCore.DeepLink" class="dev.nativecore.ide.NativeCoreActions$DeepLink"
+                icon="icons/route-screen.svg" text="Launch Android Deep Link..."/>
+        <action id="NativeCore.InstallApk" class="dev.nativecore.ide.NativeCoreActions$InstallApk"
+                icon="icons/apk.svg" text="Install APK on Device..."/>
+        <action id="NativeCore.DevMenu" class="dev.nativecore.ide.NativeCoreActions$DevMenu"
+                icon="icons/dev-menu.svg" text="Open Android Dev Menu"/>
+        <action id="NativeCore.OpenDevTools" class="dev.nativecore.ide.NativeCoreActions$OpenDevTools"
+                icon="icons/stethoscope.svg" text="Open React Native DevTools"/>
+        <action id="NativeCore.ClearAppData" class="dev.nativecore.ide.NativeCoreActions$ClearAppData"
+                icon="icons/trash.svg" text="Clear App Storage Data"/>
+        <action id="NativeCore.GradleClean" class="dev.nativecore.ide.NativeCoreActions$GradleClean"
+                icon="icons/trash.svg" text="Clean Android Gradle Cache"/>
+        <action id="NativeCore.ShowReactNative" class="dev.nativecore.ide.NativeCoreActions$ShowReactNative"
+                icon="icons/package.svg" text="Packages &amp; Scripts"/>
+        <action id="NativeCore.ShowDevices" class="dev.nativecore.ide.NativeCoreActions$ShowDevices"
+                icon="icons/smartphone.svg" text="Running Devices"/>
+        <action id="NativeCore.ShowDeviceManager" class="dev.nativecore.ide.NativeCoreActions$ShowDeviceManager"
+                icon="icons/android.svg" text="Android Device Manager..."/>
+        <action id="NativeCore.ShowConsole" class="dev.nativecore.ide.NativeCoreActions$ShowConsole"
+                icon="icons/terminal.svg" text="Metro, Logcat &amp; Terminal"/>
+
+        <!-- Native integration directly inside Run menu -->
+        <group id="NativeCore.RunMenuEntries">
+            <add-to-group group-id="RunMenu" anchor="first"/>
+            <reference ref="NativeCore.StartMetro"/>
+            <reference ref="NativeCore.RunAndroid"/>
+            <reference ref="NativeCore.Reload"/>
+            <reference ref="NativeCore.OpenDevTools"/>
+            <reference ref="NativeCore.ClearCache"/>
+            <reference ref="NativeCore.StopMetro"/>
+            <reference ref="NativeCore.StopProjectTask"/>
+            <reference ref="NativeCore.StartExpoWeb"/>
             <separator/>
-            <action id="NativeCore.ClearCache" class="dev.nativecore.ide.NativeCoreActions$ClearCache" text="Restart Metro with Clean Cache"/>
-            <action id="NativeCore.Doctor" class="dev.nativecore.ide.NativeCoreActions$Doctor" text="Expo Doctor"/>
-            <action id="NativeCore.DevMenu" class="dev.nativecore.ide.NativeCoreActions$DevMenu" text="Android Dev Menu"/>
+        </group>
+
+        <!-- Native integration directly inside Tools menu -->
+        <group id="NativeCore.ToolsMenuEntries">
+            <add-to-group group-id="ToolsMenu" anchor="first"/>
+            <reference ref="NativeCore.ShowDeviceManager"/>
+            <reference ref="NativeCore.ConnectMetro"/>
+            <reference ref="NativeCore.InstallApk"/>
+            <reference ref="NativeCore.ShowReactNative"/>
+            <reference ref="NativeCore.PackageScripts"/>
+            <reference ref="NativeCore.Prebuild"/>
+            <reference ref="NativeCore.Doctor"/>
+            <reference ref="NativeCore.DeepLink"/>
+            <reference ref="NativeCore.ClearAppData"/>
+            <reference ref="NativeCore.GradleClean"/>
             <separator/>
-            <action id="NativeCore.ShowDevices" class="dev.nativecore.ide.NativeCoreActions$ShowDevices" text="Running Devices"/>
-            <action id="NativeCore.ShowConsole" class="dev.nativecore.ide.NativeCoreActions$ShowConsole" text="Metro, Logcat and Terminal"/>
+        </group>
+
+        <!-- Clean toolbar controls alongside native Run widget: device target selector + Reload + DevTools -->
+        <group id="NativeCore.MainToolbar">
+            <add-to-group group-id="MainToolbarRight" anchor="first"/>
+            <reference ref="NativeCore.DeviceTargetCombo"/>
+            <reference ref="NativeCore.Reload"/>
+            <reference ref="NativeCore.OpenDevTools"/>
+            <separator/>
         </group>
     </actions>
 </idea-plugin>

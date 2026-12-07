@@ -5,6 +5,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #endif
+#include "device_manager.hpp"
 #include <jni.h>
 #include <jawt.h>
 #include <jawt_md.h>
@@ -157,6 +158,10 @@ public:
         std::lock_guard guard(frameMutex);
         return state;
     }
+    void pushLog(const std::string &line) {
+        std::lock_guard guard(frameMutex);
+        logLocked(line);
+    }
     std::vector<std::string> drainLogs() {
         std::lock_guard guard(frameMutex);
         std::vector<std::string> result(logs.begin(), logs.end());
@@ -221,6 +226,80 @@ public:
 #endif
     }
 
+    void setSkinMask(const std::string &maskPath, int cornerRadius) {
+        std::vector<uint8_t> rgba;
+        int mw = 0, mh = 0;
+        if (!maskPath.empty()) {
+            decodeImageFileRgba(maskPath, mw, mh, rgba);
+        }
+        std::lock_guard renderer(renderMutex);
+        skinMaskRgba = std::move(rgba);
+        skinMaskW = mw;
+        skinMaskH = mh;
+        skinCornerRadius = std::max(0, cornerRadius);
+#ifdef _WIN32
+        regionHwnd = nullptr;
+#endif
+    }
+
+    static bool decodeImageFileRgba(const std::string &path, int &outW, int &outH, std::vector<uint8_t> &outRgba) {
+        outW = 0;
+        outH = 0;
+        outRgba.clear();
+#ifdef NATIVECORE_HAS_FFMPEG
+        const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_WEBP);
+        if (!codec) return false;
+#ifdef _WIN32
+        int wlen = MultiByteToWideChar(CP_UTF8, 0, path.data(), int(path.size()), nullptr, 0);
+        std::wstring wpath(size_t(std::max(0, wlen)), L'\0');
+        if (wlen > 0) MultiByteToWideChar(CP_UTF8, 0, path.data(), int(path.size()), wpath.data(), wlen);
+        std::ifstream in(std::filesystem::path(wpath), std::ios::binary);
+#else
+        std::ifstream in(std::filesystem::path(path), std::ios::binary);
+#endif
+        if (!in.is_open()) return false;
+        std::vector<uint8_t> encoded((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (encoded.empty()) return false;
+
+        AVCodecContext *ctx = avcodec_alloc_context3(codec);
+        if (!ctx) return false;
+        AVPacket *pkt = av_packet_alloc();
+        AVFrame *decoded = av_frame_alloc();
+        bool ok = false;
+        if (pkt && decoded && avcodec_open2(ctx, codec, nullptr) == 0) {
+            pkt->data = encoded.data();
+            pkt->size = int(encoded.size());
+            if (avcodec_send_packet(ctx, pkt) == 0 && avcodec_receive_frame(ctx, decoded) == 0
+                && decoded->width > 0 && decoded->height > 0) {
+                outW = decoded->width;
+                outH = decoded->height;
+                outRgba.resize(size_t(outW) * size_t(outH) * 4);
+                SwsContext *sws = sws_getContext(
+                    outW, outH, static_cast<AVPixelFormat>(decoded->format),
+                    outW, outH, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr
+                );
+                if (sws) {
+                    uint8_t *dst[4] = { outRgba.data(), nullptr, nullptr, nullptr };
+                    int dstLines[4] = { outW * 4, 0, 0, 0 };
+                    sws_scale(sws, decoded->data, decoded->linesize, 0, outH, dst, dstLines);
+                    sws_freeContext(sws);
+                    ok = true;
+                }
+            }
+        }
+        if (decoded) av_frame_free(&decoded);
+        if (pkt) av_packet_free(&pkt);
+        avcodec_free_context(&ctx);
+        if (!ok) {
+            outW = 0; outH = 0; outRgba.clear();
+        }
+        return ok;
+#else
+        (void)path;
+        return false;
+#endif
+    }
+
     void detachCanvas() {
 #ifdef _WIN32
         std::lock_guard renderer(renderMutex);
@@ -251,8 +330,37 @@ public:
         int cw = rc.right - rc.left;
         int ch = rc.bottom - rc.top;
         if (cw <= 0 || ch <= 0) return;
+
+        // Alpha-blend hardware skin mask (punch-hole camera cutout + corner vignette) directly onto BGRA.
+        if (!skinMaskRgba.empty() && skinMaskW > 0 && skinMaskH > 0) {
+            for (int y = 0; y < h; ++y) {
+                int my = (y * skinMaskH) / h;
+                const uint8_t *mRow = skinMaskRgba.data() + size_t(my) * size_t(skinMaskW) * 4;
+                uint8_t *dRow = bgra.data() + size_t(y) * size_t(w) * 4;
+                for (int x = 0; x < w; ++x) {
+                    int mx = (x * skinMaskW) / w;
+                    const uint8_t *mp = mRow + size_t(mx) * 4;
+                    uint8_t ma = mp[3];
+                    if (ma == 0) continue;
+                    uint8_t *dp = dRow + size_t(x) * 4;
+                    if (ma == 255) {
+                        dp[0] = mp[2];
+                        dp[1] = mp[1];
+                        dp[2] = mp[0];
+                    } else {
+                        int inv = 255 - ma;
+                        dp[0] = uint8_t((mp[2] * ma + dp[0] * inv) / 255);
+                        dp[1] = uint8_t((mp[1] * ma + dp[1] * inv) / 255);
+                        dp[2] = uint8_t((mp[0] * ma + dp[2] * inv) / 255);
+                    }
+                }
+            }
+        }
+
         if (hwnd != regionHwnd || cw != regionWidth || ch != regionHeight) {
-            int arc = MulDiv(32, int(GetDpiForWindow(hwnd)), 96);
+            int arc = skinCornerRadius > 0
+                ? std::max(4, (skinCornerRadius * 2 * cw) / std::max(1, w))
+                : MulDiv(32, int(GetDpiForWindow(hwnd)), 96);
             HRGN region = CreateRoundRectRgn(0, 0, cw + 1, ch + 1, arc, arc);
             if (region && !SetWindowRgn(hwnd, region, FALSE)) DeleteObject(region);
             regionHwnd = hwnd; regionWidth = cw; regionHeight = ch;
@@ -425,6 +533,8 @@ private:
     std::mutex frameMutex, socketMutex, renderMutex;
     std::vector<uint8_t> frame;
     std::vector<uint8_t> bgra;
+    std::vector<uint8_t> skinMaskRgba;
+    int skinMaskW = 0, skinMaskH = 0, skinCornerRadius = 0;
 #ifdef _WIN32
     HWND regionHwnd = nullptr;
     int regionWidth = 0, regionHeight = 0;
@@ -440,6 +550,29 @@ private:
 };
 
 Engine engine;
+nativecore::DeviceManager deviceManager;
+
+std::string jstringToStd(JNIEnv *env, jstring value) {
+    if (!value) return {};
+    const char *chars = env->GetStringUTFChars(value, nullptr);
+    if (!chars) return {};
+    std::string out(chars);
+    env->ReleaseStringUTFChars(value, chars);
+    return out;
+}
+
+jstring stdToJstring(JNIEnv *env, const std::string &value) {
+    return env->NewStringUTF(value.c_str());
+}
+
+void ensureDeviceLogSink() {
+    static std::once_flag flag;
+    std::call_once(flag, []() {
+        deviceManager.setLogCallback([](const std::string &line) {
+            engine.pushLog(line);
+        });
+    });
+}
 }
 
 extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nStart(JNIEnv *env, jclass, jint port, jstring token) {
@@ -498,4 +631,81 @@ extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nDetachCanvas(JNI
 }
 extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nBlitHwnd(JNIEnv *, jclass) {
     engine.blitCurrentToHwnd();
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nSdkStatusJson(JNIEnv *env, jclass) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.sdkStatusJson());
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nListDevicesJson(JNIEnv *env, jclass) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.listDevicesJson());
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nListAvdsJson(JNIEnv *env, jclass) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.listAvdsJson());
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nListSystemImagesJson(JNIEnv *env, jclass) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.listSystemImagesJson());
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nLaunchAvdJson(
+    JNIEnv *env, jclass, jstring name, jboolean coldBoot, jboolean docked
+) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.launchAvdJson(jstringToStd(env, name), coldBoot == JNI_TRUE, docked == JNI_TRUE));
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nStopEmulatorJson(JNIEnv *env, jclass, jstring serial) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.stopEmulatorJson(jstringToStd(env, serial)));
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nConnectAdbJson(JNIEnv *env, jclass, jstring target) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.connectAdbJson(jstringToStd(env, target)));
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nWipeAvdJson(JNIEnv *env, jclass, jstring name) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.wipeAvdJson(jstringToStd(env, name)));
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nCreateAvdJson(
+    JNIEnv *env, jclass, jstring name, jstring sysImagePkg, jstring deviceProfile
+) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.createAvdJson(
+        jstringToStd(env, name),
+        jstringToStd(env, sysImagePkg),
+        jstringToStd(env, deviceProfile)
+    ));
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nDeleteAvdJson(JNIEnv *env, jclass, jstring name) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.deleteAvdJson(jstringToStd(env, name)));
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nEmulatorEndpointJson(JNIEnv *env, jclass, jstring serial) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.emulatorEndpointJson(jstringToStd(env, serial)));
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nSkinLayoutJson(JNIEnv *env, jclass, jstring skinPath) {
+    ensureDeviceLogSink();
+    return stdToJstring(env, deviceManager.skinLayoutJson(jstringToStd(env, skinPath)));
+}
+extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nSetSkinMask(JNIEnv *env, jclass, jstring maskPath, jint cornerRadius) {
+    engine.setSkinMask(jstringToStd(env, maskPath), cornerRadius);
+}
+extern "C" JNIEXPORT jbyteArray JNICALL Java_nativecore_NativeEngine_nDecodeImageRgba(JNIEnv *env, jclass, jstring filePath, jintArray outDims) {
+    std::vector<uint8_t> rgba;
+    int w = 0, h = 0;
+    if (!Engine::decodeImageFileRgba(jstringToStd(env, filePath), w, h, rgba) || rgba.empty()) {
+        return nullptr;
+    }
+    if (outDims && env->GetArrayLength(outDims) >= 2) {
+        jint dims[2] = { jint(w), jint(h) };
+        env->SetIntArrayRegion(outDims, 0, 2, dims);
+    }
+    jbyteArray arr = env->NewByteArray(jsize(rgba.size()));
+    if (!arr) return nullptr;
+    env->SetByteArrayRegion(arr, 0, jsize(rgba.size()), reinterpret_cast<const jbyte *>(rgba.data()));
+    return arr;
+}
+extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nShutdownEmulators(JNIEnv *, jclass) {
+    deviceManager.shutdownAll();
 }

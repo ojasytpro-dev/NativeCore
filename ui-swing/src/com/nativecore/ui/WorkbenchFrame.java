@@ -165,6 +165,21 @@ public final class WorkbenchFrame extends JFrame {
         deviceStageIsland.setSurfaceRepaintHook(() -> { if (bridge != null) bridge.requestCanvasRepaint(); });
         deviceStageIsland.setOnTextInput(text -> { if (bridge != null) bridge.text(text); });
         deviceStageIsland.setOnLaunchAvd(this::launchAvd);
+        deviceStageIsland.setOnStopEmulator(serial -> {
+            if (bridge == null) return;
+            bridge.stopEmulator(serial).whenComplete((ok, err) -> SwingUtilities.invokeLater(() -> {
+                refreshDevices();
+                if (err != null) Overlays.toast(this, err.getMessage(), true);
+            }));
+        });
+        deviceStageIsland.setOnConnectAdbTarget(target -> {
+            if (bridge == null) return;
+            deviceStageIsland.setStatus(StageState.CONNECTING, "Connecting ADB...");
+            bridge.connectAdb(target).whenComplete((ok, err) -> SwingUtilities.invokeLater(() -> {
+                refreshDevices();
+                if (err != null) Overlays.toast(this, err.getMessage(), true);
+            }));
+        });
 
         // Configure Left & Right JetBrains Tool Window Stripes (#2B2D30)
         leftToggles.add(leftRail.addToggle("icons/explorer.svg", "Project (Alt+1)", true, () -> switchExplorerView("Explorer", 0)));
@@ -866,9 +881,16 @@ public final class WorkbenchFrame extends JFrame {
         statusBar.setDeviceStatus("Scanning ADB...");
         if (bridge == null) {
             new SwingWorker<List<BackendBridge.Device>, Void>() {
-                @Override protected List<BackendBridge.Device> doInBackground() { return scanAdbCliFallback(); }
+                private List<String> avdsFound = List.of();
+                @Override protected List<BackendBridge.Device> doInBackground() {
+                    avdsFound = listAvdsCliFallback();
+                    return scanAdbCliFallback();
+                }
                 @Override protected void done() {
-                    try { handleScannedDevices(get()); }
+                    try {
+                        deviceStageIsland.setAvds(avdsFound);
+                        handleScannedDevices(get());
+                    }
                     catch (Exception ex) { connectingDevice = false; deviceStageIsland.setAdbNotFound(); }
                 }
             }.execute();
@@ -890,6 +912,11 @@ public final class WorkbenchFrame extends JFrame {
         deviceStageIsland.setDevices(list);
         if (list == null || list.isEmpty()) {
             connectingDevice = false;
+            String avd = deviceStageIsland.selectedAvdName();
+            if (avd != null && !avd.isBlank()) {
+                launchAvd(avd);
+                return;
+            }
             deviceStageIsland.setAdbNotFound();
             statusBar.setDeviceStatus("No device connected");
             return;
@@ -934,10 +961,51 @@ public final class WorkbenchFrame extends JFrame {
         }));
     }
 
+    private static String resolveAndroidTool(String folder, String baseName) {
+        boolean win = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win");
+        String exe = win ? baseName + ".exe" : baseName;
+        java.util.List<Path> roots = new java.util.ArrayList<>();
+        for (String env : new String[]{"ANDROID_HOME", "ANDROID_SDK_ROOT"}) {
+            String val = System.getenv(env);
+            if (val != null && !val.isBlank()) roots.add(Path.of(val));
+        }
+        String local = System.getenv("LOCALAPPDATA");
+        if (local != null && !local.isBlank()) roots.add(Path.of(local, "Android", "Sdk"));
+        String home = System.getProperty("user.home", "");
+        if (!home.isBlank()) {
+            roots.add(Path.of(home, "AppData", "Local", "Android", "Sdk"));
+            roots.add(Path.of(home, "Android", "Sdk"));
+            roots.add(Path.of(home, "Library", "Android", "sdk"));
+        }
+        for (Path r : roots) {
+            Path p = r.resolve(folder).resolve(exe);
+            if (Files.isRegularFile(p)) return p.toString();
+        }
+        return exe;
+    }
+
+    private static List<String> listAvdsCliFallback() {
+        List<String> avds = new ArrayList<>();
+        try {
+            Process p = new ProcessBuilder(resolveAndroidTool("emulator", "emulator"), "-list-avds")
+                .redirectErrorStream(true).start();
+            try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String t = line.trim();
+                    if (!t.isEmpty() && t.matches("[A-Za-z0-9._-]+")) avds.add(t);
+                }
+            }
+            p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception ignored) { }
+        return avds;
+    }
+
     private static List<BackendBridge.Device> scanAdbCliFallback() {
         List<BackendBridge.Device> found = new ArrayList<>();
         try {
-            Process p = new ProcessBuilder("adb", "devices", "-l").redirectErrorStream(true).start();
+            Process p = new ProcessBuilder(resolveAndroidTool("platform-tools", "adb"), "devices", "-l")
+                .redirectErrorStream(true).start();
             try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
@@ -946,21 +1014,17 @@ public final class WorkbenchFrame extends JFrame {
                     if (toks.length >= 2 && "device".equals(toks[1])) {
                         String model = toks[0];
                         for (String t : toks) if (t.startsWith("model:")) model = t.substring(6).replace('_', ' ');
-                        found.add(new BackendBridge.Device(toks[0], model, "adb"));
+                        found.add(new BackendBridge.Device(toks[0], model, toks[0].startsWith("emulator-") ? "emulator" : "physical"));
                     }
                 }
             }
-            p.waitFor();
+            p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS);
         } catch (Exception ignored) { }
         return found;
     }
 
     private void launchDemoDevice() {
-        deviceStageIsland.enableVirtualDemoPreview();
-        statusBar.setDeviceStatus("Virtual Demo");
-        if (bridge != null && bridge.videoAvailable()) {
-            bridge.startDemo();
-        }
+        connectSelectedDevice();
     }
 
     private void reloadJs() {
@@ -982,6 +1046,8 @@ public final class WorkbenchFrame extends JFrame {
 
     private void refreshDevices() {
         if (bridge == null) return;
+        bridge.sdkStatus().thenAccept(sdk -> SwingUtilities.invokeLater(() -> deviceStageIsland.setSdkStatus(sdk)))
+            .exceptionally(error -> null);
         bridge.devices().thenAccept(list -> SwingUtilities.invokeLater(() -> {
             deviceStageIsland.setDevices(list);
             if (workspace != null && !attemptedDeviceAutoConnect && !list.isEmpty()) {
@@ -990,6 +1056,9 @@ public final class WorkbenchFrame extends JFrame {
             }
         })).exceptionally(error -> null);
         bridge.avds().thenAccept(list -> SwingUtilities.invokeLater(() -> deviceStageIsland.setAvds(list)))
+            .exceptionally(error -> null);
+        bridge.detailedAvds().thenAccept(detailed -> SwingUtilities.invokeLater(() ->
+            deviceStageIsland.syncDetailedAvds(bridge, detailed)))
             .exceptionally(error -> null);
     }
 
