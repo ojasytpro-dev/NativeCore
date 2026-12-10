@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$PlatformPath,
     [Parameter(Mandatory=$true)][string]$PluginDirectory,
-    [string]$Version='3.0.2',
+    [string]$Version='3.0.3',
     [string]$NativeDirectory=''
 )
 $ErrorActionPreference='Stop'
@@ -66,9 +66,21 @@ do {
 foreach($item in Get-ChildItem -LiteralPath $sdk -Force | Where-Object Name -ne 'plugins') {
     if ($item.Name -eq 'jbr') {
         $runtime = New-Item -ItemType Directory -Path (Join-Path $stage 'jbr')
-        # Keep the runtime image and licenses. JNI headers are only used to compile the engine.
-        Get-ChildItem -LiteralPath $item.FullName -Force | Where-Object Name -ne 'include' |
+        # Keep the runtime and licenses. This distribution disables the embedded Chromium browser.
+        $browserFiles = @('locales','cef_server.exe','chrome_100_percent.pak','chrome_200_percent.pak',
+            'chrome_elf.dll','icudtl.dat','jcef_helper.dll','jcef_helper.exe','libcef.dll','libEGL.dll',
+            'libGLESv2.dll','resources.pak','v8_context_snapshot.bin','vk_swiftshader.dll','vulkan-1.dll',
+            'jcef.dll','snapshot_blob.bin')
+        Get-ChildItem -LiteralPath $item.FullName -Force | Where-Object Name -NotIn @('include','bin','lib') |
             Copy-Item -Destination $runtime.FullName -Recurse
+        # Android builds use the project's JDK. Keep the desktop VM, CDS archives and diagnostic tools.
+        $runtimeLib = New-Item -ItemType Directory -Path (Join-Path $runtime.FullName 'lib')
+        Get-ChildItem -LiteralPath (Join-Path $item.FullName 'lib') -Force |
+            Where-Object Name -NotIn @('ct.sym','jawt.lib','jvm.lib','vk_swiftshader_icd.json') |
+            Copy-Item -Destination $runtimeLib.FullName -Recurse
+        $runtimeBin = New-Item -ItemType Directory -Path (Join-Path $runtime.FullName 'bin')
+        Get-ChildItem -LiteralPath (Join-Path $item.FullName 'bin') -Force |
+            Where-Object Name -NotIn ($browserFiles + @('javac.exe','javadoc.exe','jwebserver.exe','rmiregistry.exe')) | Copy-Item -Destination $runtimeBin.FullName -Recurse
     } else {
         Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $stage $item.Name) -Recurse
     }
@@ -88,9 +100,21 @@ foreach($folder in Get-ChildItem -LiteralPath (Split-Path -Parent $plugin) -Dire
 $native=Join-Path $plugins ((Split-Path -Leaf $plugin)+'/native')
 New-Item -ItemType Directory -Path $native -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repo 'core-server/target/release/core-server.exe') -Destination $native
+$customNativeDirectory = [bool]$NativeDirectory
 if(!$NativeDirectory){$NativeDirectory=Join-Path $repo 'nativecore-engine/build'}
 if(Test-Path -LiteralPath $NativeDirectory) {
-    Get-ChildItem -LiteralPath $NativeDirectory -Filter '*.dll' | Where-Object Name -NotMatch 'before-|previous' | Copy-Item -Destination $native
+    # The in-tree engine links avcodec, avutil, and swscale. Keep their transitive dependencies.
+    Get-ChildItem -LiteralPath $NativeDirectory -Filter '*.dll' |
+        Where-Object { $_.Name -notmatch 'before-|previous' -and
+            ($customNativeDirectory -or $_.Name -notmatch '^av(?:device|filter|format)-\d+\.dll$') } |
+        Copy-Item -Destination $native
+}
+$tailwindSource=Join-Path $repo 'ide-platform/tailwind/node_modules/@tailwindcss/language-server'
+$tailwindTarget=New-Item -ItemType Directory -Path (Join-Path $native 'tailwind/bin')
+Get-ChildItem -LiteralPath (Join-Path $tailwindSource 'bin') -File |
+    Where-Object Name -ne 'css-language-server' | Copy-Item -Destination $tailwindTarget.FullName
+foreach($file in @('package.json','LICENSE','ThirdPartyNotices.txt')) {
+    Copy-Item -LiteralPath (Join-Path $tailwindSource $file) -Destination $tailwindTarget.Parent.FullName
 }
 Copy-Item -LiteralPath (Join-Path $repo 'nativecore-engine/licenses') -Destination (Join-Path $native 'licenses') -Recurse
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $stage 'NativeCore-LICENSE.txt')

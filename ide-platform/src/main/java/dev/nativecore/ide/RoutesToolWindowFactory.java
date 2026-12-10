@@ -35,6 +35,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * Clean native JetBrains tree view for Expo Router routes with SearchTextField and ActionToolbar.
  */
 public final class RoutesToolWindowFactory implements ToolWindowFactory, DumbAware {
+    @Override public boolean isApplicable(@NotNull Project project) { return ReactNativeWorkspace.of(project) == ReactNativeWorkspace.EXPO_ROUTER; }
+
     @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow window) {
         NativeCoreProjectService session = NativeCoreProjectService.get(project);

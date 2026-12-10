@@ -56,6 +56,9 @@ final class NativeEngine {
     private final java.util.concurrent.atomic.AtomicBoolean deliveryQueued = new java.util.concurrent.atomic.AtomicBoolean();
     private record PendingFrame(BufferedImage image, String status) { }
     private volatile boolean running;
+    private volatile CompletableFuture<Void> firstFrame = new CompletableFuture<>();
+    private final java.util.concurrent.atomic.AtomicBoolean repaintRequested = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean externalFrameQueued = new java.util.concurrent.atomic.AtomicBoolean();
     private BiConsumer<BufferedImage, String> receiver;
     private Consumer<FrameInfo> frameInfoReceiver;
     private final java.util.concurrent.atomic.AtomicReference<FrameInfo> pendingInfo = new java.util.concurrent.atomic.AtomicReference<>();
@@ -66,9 +69,9 @@ final class NativeEngine {
 
     NativeEngine() { }
 
-    private void ensurePolling() {
+    private void ensurePolling(int intervalMs) {
         if (LOADED && pollTask == null) {
-            pollTask = worker.scheduleAtFixedRate(this::pollFrame, 0, 16, TimeUnit.MILLISECONDS);
+            pollTask = worker.scheduleAtFixedRate(this::pollFrame, 0, intervalMs, TimeUnit.MILLISECONDS);
         }
     }
 
@@ -90,12 +93,18 @@ final class NativeEngine {
     CompletableFuture<Void> startEngine(DeviceConfig config) {
         if (!LOADED) return CompletableFuture.failedFuture(new IllegalStateException(LOAD_ERROR));
         return CompletableFuture.runAsync(() -> {
-            ensurePolling();
+            ensurePolling(8);
+            firstFrame = new CompletableFuture<>();
+            lastStatus = "";
             nStart(config == null ? 0 : config.port(), config == null ? "" : config.token());
             lastSequence = 0;
             running = true;
         }, worker);
     }
+    CompletableFuture<Void> firstFrame() { return firstFrame; }
+
+    void cancelPendingFrame() { firstFrame.cancel(false); }
+
     CompletableFuture<Void> stopEngine() {
         if (!LOADED) return CompletableFuture.completedFuture(null);
         return CompletableFuture.runAsync(() -> { running = false; stopPolling(); nStop(); lastSequence = 0; }, worker);
@@ -103,14 +112,29 @@ final class NativeEngine {
     CompletableFuture<Void> startExternalFrames() {
         if (!LOADED) return CompletableFuture.failedFuture(new IllegalStateException(LOAD_ERROR));
         return CompletableFuture.runAsync(() -> {
-            ensurePolling();
+            // Incoming RGBA frames request presentation directly. Keep a slower poll for repaint and status.
+            ensurePolling(32);
+            firstFrame = new CompletableFuture<>();
+            lastStatus = "";
             nStartExternal();
             lastSequence = 0;
             running = true;
         }, worker);
     }
     boolean submitRgba(ByteBuffer frame, int width, int height) {
-        return LOADED && running && nSubmitFrame(frame, width, height);
+        if (!LOADED || !running || !nSubmitFrame(frame, width, height)) return false;
+        if (externalFrameQueued.compareAndSet(false, true)) {
+            try {
+                worker.execute(() -> {
+                    externalFrameQueued.set(false);
+                    pollFrame();
+                });
+            } catch (java.util.concurrent.RejectedExecutionException closed) {
+                externalFrameQueued.set(false);
+                return false;
+            }
+        }
+        return true;
     }
     void sendTouchEvent(int action, int x, int y) { if (LOADED && running) worker.execute(() -> nTouch(action, x, y)); }
     void sendKeyEvent(int keyCode, int action) { if (LOADED && running) worker.execute(() -> nKey(keyCode, action)); }
@@ -120,10 +144,18 @@ final class NativeEngine {
     void rotateDevice() { if (LOADED && running) worker.execute(NativeEngine::nRotate); }
     void triggerDevMenu() { if (LOADED && running) worker.execute(NativeEngine::nDevMenu); }
     long attachCanvas(java.awt.Canvas canvas) {
-        return LOADED && canvas != null ? nAttachCanvas(canvas) : 0L;
+        long handle = LOADED && canvas != null ? nAttachCanvas(canvas) : 0L;
+        if (handle != 0) requestBlit();
+        return handle;
     }
     void detachCanvas() { if (LOADED) nDetachCanvas(); }
-    void requestBlit() { if (LOADED && running) worker.execute(NativeEngine::nBlitHwnd); }
+    void requestBlit() { repaintRequested.set(true); }
+    void updateSkinMask(String path, int radius, int displayWidth) {
+        if (LOADED && !worker.isShutdown()) worker.execute(() -> {
+            nSetSkinMask(path == null ? "" : path, radius, displayWidth);
+            requestBlit();
+        });
+    }
     CompletableFuture<Void> close() { detachCanvas(); return stopEngine().whenComplete((ok, error) -> worker.shutdown()); }
     CompletableFuture<BufferedImage> captureFrame() {
         return CompletableFuture.supplyAsync(this::copyImage, worker);
@@ -135,15 +167,24 @@ final class NativeEngine {
         String status = nStatus();
         if (!status.equals(lastStatus)) {
             lastStatus = status;
+            String lower = status.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("failed") || lower.contains("disconnected")
+                    || lower.contains("unavailable") || lower.contains("requires") || lower.startsWith("invalid")) {
+                firstFrame.completeExceptionally(new IllegalStateException(status));
+            }
             SwingUtilities.invokeLater(() -> statusReceiver.accept(status));
         }
-        if (receiver == null && frameInfoReceiver == null) return;
+        boolean redraw = repaintRequested.getAndSet(false);
         long metadata = nFrameInfo();
         long sequence = metadata >>> 32;
         int width = (int) ((metadata >>> 16) & 0xffff), height = (int) (metadata & 0xffff);
-        if (metadata == 0 || sequence == lastSequence || width < 1 || height < 1 ||
+        if (metadata == 0 || width < 1 || height < 1 ||
             width > 2560 || height > 2560 || (long) width * height * 4 > MAX_BYTES) return;
+        boolean newFrame = sequence != lastSequence;
+        if (newFrame || redraw) nBlitHwnd();
+        if (!newFrame) return;
         lastSequence = sequence;
+        firstFrame.complete(null);
         if (frameInfoReceiver != null) {
             pendingInfo.set(new FrameInfo(width, height, sequence, status));
             if (infoQueued.compareAndSet(false, true)) SwingUtilities.invokeLater(() -> {
@@ -183,6 +224,8 @@ final class NativeEngine {
     private static native void nStart(int port, String token);
     private static native void nStop();
     private static native void nStartExternal();
+    static native ByteBuffer nMapEmulatorFrames(String name, int capacity, long[] handle);
+    static native void nUnmapEmulatorFrames(ByteBuffer buffer, long handle);
     private static native boolean nSubmitFrame(ByteBuffer pixels, int width, int height);
     private static native long nCopyFrame(ByteBuffer target);
     private static native long nFrameInfo();
@@ -208,7 +251,7 @@ final class NativeEngine {
     private static native String nDeleteAvdJson(String name);
     private static native String nEmulatorEndpointJson(String serial);
     private static native String nSkinLayoutJson(String skinPath);
-    private static native void nSetSkinMask(String maskPath, int cornerRadius);
+    private static native void nSetSkinMask(String maskPath, int cornerRadius, int displayWidth);
     private static native byte[] nDecodeImageRgba(String filePath, int[] outDims);
     private static native void nShutdownEmulators();
 
@@ -354,9 +397,6 @@ final class NativeEngine {
         );
     }
 
-    public static void setSkinMask(String maskPath, int cornerRadius) {
-        nSetSkinMask(maskPath == null ? "" : maskPath, cornerRadius);
-    }
 
     private static java.awt.image.BufferedImage decodeSkinImage(String filePath) {
         int[] dims = new int[2];

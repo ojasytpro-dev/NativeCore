@@ -45,7 +45,7 @@ pub async fn run(
         command.args([
             "shell", &format!("CLASSPATH={remote}"), "app_process", "/", "com.genymobile.scrcpy.Server", VERSION,
             &format!("scid={id:08x}"), "tunnel_forward=true", "video_codec=h264",
-            "max_fps=60", "max_size=960", "video_bit_rate=4000000", "audio=false",
+            "max_fps=60", "max_size=1440", "video_bit_rate=8000000", "audio=false",
             "control=true", "send_frame_meta=true", "send_device_meta=false",
             "send_stream_meta=false", "send_dummy_byte=true", "cleanup=false", "log_level=warn",
         ]);

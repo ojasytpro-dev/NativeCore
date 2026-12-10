@@ -8,9 +8,12 @@
     <depends>com.redhat.devtools.lsp4ij</depends>
 
     <extensions defaultExtensionNs="com.intellij">
+        <welcomeTabFactory id="NativeCoreProjects" implementation="dev.nativecore.ide.LaunchpadTabs$Projects" order="first"/>
+        <welcomeTabFactory id="NativeCoreTooling" implementation="dev.nativecore.ide.LaunchpadTabs$Tooling" order="before PluginsWelcomeTab, after CustomizeWelcomeTab"/>
         <configurationType implementation="dev.nativecore.ide.ReactNativeConfigurationType"/>
         <programRunner implementation="dev.nativecore.ide.ReactNativeProgramRunner"/>
         <codeInsight.lineMarkerProvider language="" implementationClass="dev.nativecore.ide.ReactNativeLineMarkerProvider"/>
+        <editorFactoryListener implementation="dev.nativecore.ide.ReactNativeEditorTools"/>
         <iconProvider implementation="dev.nativecore.ide.ReactNativeIconProvider" order="first"/>
         <projectConfigurable groupId="tools" id="dev.nativecore.settings" displayName="React Native &amp; Expo"
                              instance="dev.nativecore.ide.ReactNativeConfigurable"/>
@@ -27,6 +30,7 @@
                     factoryClass="dev.nativecore.ide.ReactNativeToolWindowFactory"/>
 
         <liveTemplateContext contextId="NATIVECORE_RN" implementation="dev.nativecore.ide.ReactNativeTemplateContext"/>
+        <liveTemplateContext contextId="NATIVECORE_JSX" implementation="dev.nativecore.ide.ReactNativeTemplateContext$Jsx"/>
         <defaultLiveTemplates file="/liveTemplates/NativeCoreReactNative.xml"/>
         <postStartupActivity implementation="dev.nativecore.ide.NativeCoreStartupActivity"/>
         <notificationGroup id="NativeCore" displayType="BALLOON"/>
@@ -49,6 +53,16 @@
         <fileNamePatternMapping patterns="*.tsx" languageId="typescriptreact" serverId="nativecore.typescript"/>
         <fileNamePatternMapping patterns="*.js;*.mjs;*.cjs" languageId="javascript" serverId="nativecore.typescript"/>
         <fileNamePatternMapping patterns="*.jsx" languageId="javascriptreact" serverId="nativecore.typescript"/>
+        <server id="nativecore.tailwind" name="Tailwind CSS IntelliSense"
+                factoryClass="dev.nativecore.ide.TailwindLanguageServerFactory" singleton="false">
+            <description>Class completions, CSS hover, and diagnostics from the Tailwind project configuration.</description>
+        </server>
+        <fileNamePatternMapping patterns="*.tsx" languageId="typescriptreact" serverId="nativecore.tailwind"/>
+        <fileNamePatternMapping patterns="*.jsx" languageId="javascriptreact" serverId="nativecore.tailwind"/>
+        <fileNamePatternMapping patterns="*.ts" languageId="typescript" serverId="nativecore.tailwind"/>
+        <fileNamePatternMapping patterns="*.js;*.mjs;*.cjs" languageId="javascript" serverId="nativecore.tailwind"/>
+        <fileNamePatternMapping patterns="*.css" languageId="css" serverId="nativecore.tailwind"/>
+        <fileNamePatternMapping patterns="*.html" languageId="html" serverId="nativecore.tailwind"/>
     </extensions>
 
     <actions>
@@ -87,6 +101,10 @@
                 icon="icons/android.svg" text="Run on Android" description="Build and launch app on active Android device"/>
         <action id="NativeCore.Reload" class="dev.nativecore.ide.NativeCoreActions$Reload"
                 icon="icons/refresh.svg" text="Reload JavaScript (Fast Refresh)" description="Trigger Fast Refresh / JS bundle reload"/>
+        <action id="NativeCore.Inspector" class="dev.nativecore.ide.NativeCoreActions$Inspector"
+                icon="icons/route-screen.svg" text="React Native Component Inspector">
+            <add-to-group group-id="ViewMenu" anchor="last"/>
+        </action>
         <action id="NativeCore.ClearCache" class="dev.nativecore.ide.NativeCoreActions$ClearCache"
                 icon="icons/refresh.svg" text="Restart Metro with Clean Cache"/>
         <action id="NativeCore.Doctor" class="dev.nativecore.ide.NativeCoreActions$Doctor"

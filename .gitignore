@@ -7,15 +7,19 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
+node_modules/
+dist/
 dist-ssr
 *.local
+target/
+build/
+.gradle/
+staged-platform-*/
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
 *.suo
 *.ntvs*
@@ -23,15 +27,9 @@ dist-ssr
 *.sln
 *.sw?
 
-/core-server/target/
 /build-native/
 /ui-swing/out/
-/ui-swing/target/
-/nativecore-engine/build/
-/.gradle/
-/build/
 /.intellijPlatform/
-/ide-platform/build/
 /build-*/
 /release/
 /nativecore-engine/build-*/

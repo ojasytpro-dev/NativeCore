@@ -46,8 +46,29 @@ intellijPlatform {
     }
 }
 
+val tailwindDirectory = layout.projectDirectory.dir("tailwind")
+val tailwindServer = tailwindDirectory.dir("node_modules/@tailwindcss/language-server")
+val installTailwindServer by tasks.registering(Exec::class) {
+    workingDir(tailwindDirectory.asFile)
+    commandLine(
+        if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm",
+        "ci", "--ignore-scripts", "--no-audit", "--no-fund"
+    )
+    inputs.files(tailwindDirectory.file("package.json"), tailwindDirectory.file("package-lock.json"))
+    outputs.dir(tailwindServer)
+    doLast {
+        // The v4 scanner inherits stdio. Keep its lifecycle logs off the JSON-RPC stream.
+        val helper = tailwindServer.file("bin/oxide-helper.js").asFile
+        helper.writeText(helper.readText()
+            .replace("console.log(\"Listening for messages...\")", "console.error(\"Listening for messages...\")")
+            .replace("console.log(\"Shutting down...\")", "console.error(\"Shutting down...\")"))
+    }
+}
+
 tasks.named<RunIdeTask>("runIde") {
+    dependsOn(installTailwindServer)
     jvmArgs(
+        "-Dnativecore.tailwind.server=${tailwindServer.file("bin/tailwindcss-language-server").asFile.absolutePath}",
         "--enable-native-access=ALL-UNNAMED",
         "-Dnativecore.home=${rootProject.projectDir.absolutePath}",
         "-Dnativecore.engine=${rootProject.projectDir.absolutePath}/core-server/target/release/core-server.exe",
@@ -61,13 +82,14 @@ tasks.register("printPlatformPath") {
 }
 
 tasks.register<Exec>("stageNativeCore") {
-    dependsOn("prepareSandbox", ":buildRustEngine")
+    dependsOn("prepareSandbox", ":buildRustEngine", installTailwindServer)
     val sandbox = tasks.named<PrepareSandboxTask>("prepareSandbox")
     val distributionPointer = rootProject.layout.buildDirectory.file("nativecore-platform.path")
     val nativeDirectory = providers.gradleProperty("nativecore.nativeDirectory")
         .map { rootProject.file(it) }
         .orElse(rootProject.file("nativecore-engine/build"))
 
+    inputs.dir(tailwindServer)
     inputs.dir(sandbox.flatMap { it.pluginDirectory }.map { it.asFile.parentFile })
     inputs.file(providers.provider {
         tasks.named<RunIdeTask>("runIde").get().platformPath.resolve("product-info.json")
@@ -89,7 +111,8 @@ tasks.register<Exec>("stageNativeCore") {
         pointer.isFile && pointer.readText().trim().takeIf { it.isNotEmpty() }?.let { path ->
             val image = rootProject.file(path)
             listOf("bin/nativecore64.exe", "bin/nativecore.properties", "product-info.json", "jbr/lib/modules",
-                "plugins/ide-platform/native/core-server.exe").all { image.resolve(it).isFile }
+                "plugins/ide-platform/native/core-server.exe",
+                "plugins/ide-platform/native/tailwind/bin/tailwindcss-language-server").all { image.resolve(it).isFile }
         } == true
     }
 

@@ -62,7 +62,7 @@ public final class NativeCoreCheckStarter implements ApplicationStarter {
                 }
             }
             var templates = TemplateSettings.getInstance();
-            for (String key : List.of("rnfe", "rnfes", "useState", "useEffect", "StyleSheet.create", "rnfl", "rnreanim", "nwcard", "exporoute")) {
+            for (String key : List.of("rafce", "ranfs", "rnfs", "rnrefresh", "expolayout", "nwbutton", "rnfe", "rnfes", "useState", "useEffect", "StyleSheet.create", "rnfl", "rnreanim", "nwcard", "exporoute")) {
                 if (templates.getTemplate(key, "NativeCore React Native") == null) {
                     throw new IllegalStateException("Missing React Native live template: " + key);
                 }

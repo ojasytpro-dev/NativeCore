@@ -41,6 +41,7 @@ public final class BackendBridge {
     public record SystemImageInfo(String pkg, String api, String tag, String abi, String display) { }
     public record DeviceFrame(int width, int height, long sequence, String status) { }
     public record Health(boolean metro, String branch) { }
+    public record MetroStatus(boolean running, int port, boolean expo) { }
     public record Log(String channel, String level, String text) { }
     public record RouteNode(String name, String path, String file, List<RouteNode> children, String kind, boolean dynamic) {
         public RouteNode(String name, String path, String file, List<RouteNode> children) {
@@ -89,6 +90,7 @@ public final class BackendBridge {
     private final AndroidEmulators emulators = new AndroidEmulators(line -> video.reportStatus("AVD: " + line));
     private final java.util.concurrent.atomic.AtomicLong deviceGeneration = new java.util.concurrent.atomic.AtomicLong();
     private volatile EmulatorGrpcClient grpc;
+    private boolean h264Session;
     private volatile String streamSerial = "";
     private volatile boolean closing;
 
@@ -188,9 +190,9 @@ public final class BackendBridge {
             return NativeEngine.loadSkin(skinPath);
         }, deviceWorker);
     }
-    public void applyHardwareSkinMask(String maskPath, int cornerRadius) {
+    public void applyHardwareSkinMask(String maskPath, int cornerRadius, int displayWidth) {
         if (video.available()) {
-            NativeEngine.setSkinMask(maskPath, cornerRadius);
+            video.updateSkinMask(maskPath, cornerRadius, displayWidth);
         }
     }
     public CompletableFuture<String> launchAvd(String name) {
@@ -251,6 +253,13 @@ public final class BackendBridge {
         return api.post("/metro/start", Map.of("web", true)).thenApply(ignored -> null);
     }
     public CompletableFuture<Void> stopMetro() { return api.post("/metro/stop", Map.of()).thenApply(ignored -> null); }
+    public CompletableFuture<MetroStatus> metroStatus() {
+        return api.get("/metro/status").thenApply(reply -> {
+            var status = Json.object(reply);
+            return new MetroStatus(Json.bool(status.get("running")), ((Number) status.get("port")).intValue(),
+                Json.bool(status.get("expo")));
+        });
+    }
     public CompletableFuture<Void> action(String name, String serial) {
         return action(name, serial, "");
     }
@@ -321,6 +330,7 @@ public final class BackendBridge {
     public CompletableFuture<Void> startStream(String serial) {
         if (!video.available()) return CompletableFuture.failedFuture(new IllegalStateException(video.loadError()));
         long generation = deviceGeneration.incrementAndGet();
+        video.cancelPendingFrame();
         EmulatorGrpcClient previous = grpc;
         if (previous != null) previous.close();
         return CompletableFuture.runAsync(() -> {
@@ -330,26 +340,36 @@ public final class BackendBridge {
                 streamSerial = serial;
                 var endpoint = AndroidEmulators.endpoint(serial);
                 if (endpoint.isPresent()) {
-                    video.startExternalFrames().get(5, java.util.concurrent.TimeUnit.SECONDS);
-                    EmulatorGrpcClient client = new EmulatorGrpcClient(endpoint.get(), video, message -> {
-                        if (generation == deviceGeneration.get()) video.reportStatus("Error: " + message);
-                    });
-                    grpc = client;
+                    // The emulator host can supply display frames without running Android's software encoder.
                     try {
+                        video.startExternalFrames().get(5, java.util.concurrent.TimeUnit.SECONDS);
+                        var client = new EmulatorGrpcClient(endpoint.get(), video, message -> {
+                            if (generation == deviceGeneration.get()) video.reportStatus("Error: " + message);
+                        });
+                        grpc = client;
+                        if (closing || generation != deviceGeneration.get()) throw new java.util.concurrent.CancellationException();
                         client.start().get(12, java.util.concurrent.TimeUnit.SECONDS);
                         return;
-                    } catch (Exception error) {
-                        client.close();
-                        grpc = null;
-                        video.stopEngine().join();
-                        if (generation != deviceGeneration.get()) throw new java.util.concurrent.CancellationException();
-                        video.reportStatus("EmulatorController unavailable. Connecting through scrcpy.");
+                    } catch (Exception failure) {
+                        stopVideo();
+                        if (closing || generation != deviceGeneration.get()) throw new java.util.concurrent.CancellationException();
+                        streamSerial = serial;
+                        video.reportStatus("EmulatorController unavailable. Connecting through Android H.264.");
                     }
                 }
+
+                h264Session = true;
                 Object result = api.post("/stream/start", Map.of("serial", serial)).join();
                 int port = ((Number) Json.object(result).get("port")).intValue();
                 video.startEngine(new NativeEngine.DeviceConfig(port, api.sessionToken())).join();
+                if (closing || generation != deviceGeneration.get()) throw new java.util.concurrent.CancellationException();
+                video.firstFrame().get(15, java.util.concurrent.TimeUnit.SECONDS);
             } catch (Exception error) {
+                try {
+                    stopVideo();
+                } catch (Exception cleanupFailure) {
+                    error.addSuppressed(cleanupFailure);
+                }
                 throw new java.util.concurrent.CompletionException(error);
             }
         }, deviceWorker);
@@ -360,6 +380,7 @@ public final class BackendBridge {
     }
     public CompletableFuture<Void> stopStream() {
         deviceGeneration.incrementAndGet();
+        video.cancelPendingFrame();
         EmulatorGrpcClient previous = grpc;
         if (previous != null) previous.close();
         return CompletableFuture.runAsync(this::stopVideo, deviceWorker);
@@ -369,8 +390,16 @@ public final class BackendBridge {
         grpc = null;
         if (previous != null) previous.close();
         video.stopEngine().join();
-        api.post("/stream/stop", Map.of()).join();
         streamSerial = "";
+        if (!h264Session) return;
+        try {
+            api.post("/stream/stop", Map.of()).join();
+        } catch (java.util.concurrent.CompletionException failure) {
+            // Stop is idempotent. Retry once if an idle HTTP connection was reset.
+            if (!(failure.getCause() instanceof java.io.IOException)) throw failure;
+            api.post("/stream/stop", Map.of()).join();
+        }
+        h264Session = false;
     }
     public void touch(int action, int x, int y) {
         EmulatorGrpcClient client = grpc;
@@ -397,13 +426,33 @@ public final class BackendBridge {
         else video.triggerDevMenu();
     }
     public CompletableFuture<Void> reloadJs() {
-        var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:8081/reload"))
-            .timeout(java.time.Duration.ofSeconds(5)).GET().build();
-        return java.net.http.HttpClient.newHttpClient().sendAsync(request, java.net.http.HttpResponse.BodyHandlers.discarding())
-            .thenApply(reply -> {
-                if (reply.statusCode() / 100 != 2) throw new IllegalStateException("Metro rejected Reload JS. Start Metro first.");
-                return null;
-            });
+        return metroStatus().thenCompose(status -> {
+            if (!status.running()) return CompletableFuture.failedFuture(
+                new IllegalStateException("Start Metro for this workspace before reloading JavaScript."));
+            var client = java.net.http.HttpClient.newHttpClient();
+            if (status.expo()) {
+                var listener = new java.net.http.WebSocket.Listener() { };
+                return client.newWebSocketBuilder().connectTimeout(java.time.Duration.ofSeconds(5))
+                    .buildAsync(java.net.URI.create("ws://127.0.0.1:" + status.port() + "/message"), listener)
+                    .thenCompose(socket -> socket.sendText("{\"version\":2,\"method\":\"reload\"}", true)
+                        .thenCompose(ignored -> socket.sendClose(java.net.http.WebSocket.NORMAL_CLOSURE, ""))
+                        .handle((closed, failure) -> {
+                            if (failure != null) {
+                                socket.abort();
+                                throw new java.util.concurrent.CompletionException(failure);
+                            }
+                            return null;
+                        }));
+            }
+            var request = java.net.http.HttpRequest.newBuilder(
+                java.net.URI.create("http://127.0.0.1:" + status.port() + "/reload"))
+                .timeout(java.time.Duration.ofSeconds(5)).GET().build();
+            return client.sendAsync(request, java.net.http.HttpResponse.BodyHandlers.discarding())
+                .thenApply(reply -> {
+                    if (reply.statusCode() / 100 != 2) throw new IllegalStateException("Metro rejected Reload JS.");
+                    return null;
+                });
+        });
     }
     public long attachCanvas(java.awt.Canvas canvas) { return video.attachCanvas(canvas); }
     public void detachCanvas() { video.detachCanvas(); }

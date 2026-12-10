@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -91,7 +92,12 @@ bool sendAll(Socket socket, const uint8_t *bytes, size_t count) {
 
 class Engine {
 public:
-    ~Engine() { stop(); }
+    ~Engine() {
+        stop();
+#if defined(_WIN32) && defined(NATIVECORE_HAS_FFMPEG)
+        sws_freeContext(viewportScaler);
+#endif
+    }
     void start(int port, std::string token) {
         stop();
         active.store(true);
@@ -137,7 +143,6 @@ public:
             sequence++;
             state = "Live · EmulatorController RGBA";
         }
-        blitCurrentToHwnd();
         return true;
     }
     uint64_t frameInfo() {
@@ -219,14 +224,13 @@ public:
         // AWT owns this child HWND. Never attach a top-level or detached surface.
         if (!hwnd || !(GetWindowLongPtr(hwnd, GWL_STYLE) & WS_CHILD) || !GetParent(hwnd)) return 0;
         targetHwnd.store(reinterpret_cast<uintptr_t>(hwnd));
-        blitCurrentToHwnd();
         return static_cast<jlong>(reinterpret_cast<uintptr_t>(hwnd));
 #else
         (void)env; (void)canvas; return 0;
 #endif
     }
 
-    void setSkinMask(const std::string &maskPath, int cornerRadius) {
+    void setSkinMask(const std::string &maskPath, int cornerRadius, int displayWidth) {
         std::vector<uint8_t> rgba;
         int mw = 0, mh = 0;
         if (!maskPath.empty()) {
@@ -236,9 +240,12 @@ public:
         skinMaskRgba = std::move(rgba);
         skinMaskW = mw;
         skinMaskH = mh;
-        skinCornerRadius = std::max(0, cornerRadius);
+        skinCornerFraction = displayWidth > 0
+            ? std::clamp(double(cornerRadius) / displayWidth, 0.0, 0.5) : 0.0;
 #ifdef _WIN32
         regionHwnd = nullptr;
+        preparedSequence = 0;
+        maskFrameWidth = 0;
 #endif
     }
 
@@ -302,7 +309,6 @@ public:
 
     void detachCanvas() {
 #ifdef _WIN32
-        std::lock_guard renderer(renderMutex);
         targetHwnd.store(0);
 #endif
     }
@@ -313,16 +319,21 @@ public:
         HWND hwnd = reinterpret_cast<HWND>(targetHwnd.load());
         if (!hwnd || !IsWindow(hwnd) || !IsWindowVisible(hwnd)) return;
         int w = 0, h = 0;
+        bool updated = false;
         {
             std::lock_guard guard(frameMutex);
             if (frame.empty() || width <= 0 || height <= 0) return;
             w = width; h = height;
-            bgra.resize(frame.size());
-            for (size_t i = 0; i + 3 < frame.size(); i += 4) {
-                bgra[i]     = frame[i + 2]; // B
-                bgra[i + 1] = frame[i + 1]; // G
-                bgra[i + 2] = frame[i];     // R
-                bgra[i + 3] = 255;
+            updated = preparedSequence != sequence;
+            if (updated) {
+                bgra.resize(frame.size() + 32);
+                for (size_t i = 0; i < frame.size(); i += 4) {
+                    bgra[i]     = frame[i + 2]; // B
+                    bgra[i + 1] = frame[i + 1]; // G
+                    bgra[i + 2] = frame[i];     // R
+                    bgra[i + 3] = 255;
+                }
+                preparedSequence = sequence;
             }
         }
         RECT rc{};
@@ -331,65 +342,99 @@ public:
         int ch = rc.bottom - rc.top;
         if (cw <= 0 || ch <= 0) return;
 
-        // Alpha-blend hardware skin mask (punch-hole camera cutout + corner vignette) directly onto BGRA.
-        if (!skinMaskRgba.empty() && skinMaskW > 0 && skinMaskH > 0) {
-            for (int y = 0; y < h; ++y) {
-                int my = (y * skinMaskH) / h;
-                const uint8_t *mRow = skinMaskRgba.data() + size_t(my) * size_t(skinMaskW) * 4;
-                uint8_t *dRow = bgra.data() + size_t(y) * size_t(w) * 4;
-                for (int x = 0; x < w; ++x) {
-                    int mx = (x * skinMaskW) / w;
-                    const uint8_t *mp = mRow + size_t(mx) * 4;
-                    uint8_t ma = mp[3];
-                    if (ma == 0) continue;
-                    uint8_t *dp = dRow + size_t(x) * 4;
-                    if (ma == 255) {
-                        dp[0] = mp[2];
-                        dp[1] = mp[1];
-                        dp[2] = mp[0];
-                    } else {
-                        int inv = 255 - ma;
-                        dp[0] = uint8_t((mp[2] * ma + dp[0] * inv) / 255);
-                        dp[1] = uint8_t((mp[1] * ma + dp[1] * inv) / 255);
-                        dp[2] = uint8_t((mp[0] * ma + dp[2] * inv) / 255);
+        // Map the skin once per frame size. Most of the mask is transparent.
+        const bool portrait = w <= h;
+        const bool hasMask = portrait && !skinMaskRgba.empty();
+        if (updated && hasMask) {
+            if (w != maskFrameWidth || h != maskFrameHeight) {
+                maskPixels.clear();
+                for (int y = 0; y < h; ++y) {
+                    const size_t maskRow = size_t(y * skinMaskH / h) * skinMaskW;
+                    for (int x = 0; x < w; ++x) {
+                        const size_t source = (maskRow + x * skinMaskW / w) * 4;
+                        if (skinMaskRgba[source + 3] != 0) {
+                            maskPixels.push_back({(size_t(y) * w + x) * 4, source});
+                        }
                     }
                 }
+                maskFrameWidth = w;
+                maskFrameHeight = h;
+            }
+            for (const auto &pixel : maskPixels) {
+                const uint8_t *mask = skinMaskRgba.data() + pixel.source;
+                uint8_t *output = bgra.data() + pixel.destination;
+                int alpha = mask[3], inverse = 255 - alpha;
+                output[0] = uint8_t((mask[2] * alpha + output[0] * inverse) / 255);
+                output[1] = uint8_t((mask[1] * alpha + output[1] * inverse) / 255);
+                output[2] = uint8_t((mask[0] * alpha + output[2] * inverse) / 255);
             }
         }
 
-        if (hwnd != regionHwnd || cw != regionWidth || ch != regionHeight) {
-            int arc = skinCornerRadius > 0
-                ? std::max(4, (skinCornerRadius * 2 * cw) / std::max(1, w))
-                : MulDiv(32, int(GetDpiForWindow(hwnd)), 96);
+        int dpi = int(GetDpiForWindow(hwnd));
+        int arc = portrait && skinCornerFraction > 0
+            ? int(std::lround(2 * skinCornerFraction * cw))
+            : MulDiv(32, dpi, 96);
+        // The skin mask owns the visible edge. Leave its softened transition inside the HWND clip.
+        if (hasMask && skinCornerFraction > 0) arc -= MulDiv(4, dpi, 96);
+        arc = std::clamp(arc, 0, std::min(cw, ch));
+        if (hwnd != regionHwnd || cw != regionWidth || ch != regionHeight || arc != regionArc) {
             HRGN region = CreateRoundRectRgn(0, 0, cw + 1, ch + 1, arc, arc);
             if (region && !SetWindowRgn(hwnd, region, FALSE)) DeleteObject(region);
-            regionHwnd = hwnd; regionWidth = cw; regionHeight = ch;
+            regionHwnd = hwnd; regionWidth = cw; regionHeight = ch; regionArc = arc;
         }
+        if (reinterpret_cast<HWND>(targetHwnd.load()) != hwnd) return;
+        const uint8_t *displayPixels = bgra.data();
+        int bitmapWidth = w, bitmapHeight = h;
+#ifdef NATIVECORE_HAS_FFMPEG
+        if ((cw != w || ch != h) && cw <= MaxHeight && ch <= MaxHeight) {
+            viewportScaler = sws_getCachedContext(viewportScaler, w, h, AV_PIX_FMT_BGRA,
+                cw, ch, AV_PIX_FMT_BGRA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+            if (viewportScaler) {
+                // Keep the output rows aligned for swscale and pack them for the top-down DIB.
+                int stride = (cw * 4 + 31) & ~31;
+                scaledBgra.resize(size_t(stride) * ch + 32);
+                const uint8_t *source[] = {bgra.data(), nullptr, nullptr, nullptr};
+                int sourceStrides[] = {w * 4, 0, 0, 0};
+                uint8_t *destination[] = {scaledBgra.data(), nullptr, nullptr, nullptr};
+                int destinationStrides[] = {stride, 0, 0, 0};
+                if (sws_scale(viewportScaler, source, sourceStrides, 0, h, destination, destinationStrides) == ch) {
+                    if (stride != cw * 4) {
+                        for (int row = 1; row < ch; ++row) {
+                            std::memmove(scaledBgra.data() + size_t(row) * cw * 4,
+                                scaledBgra.data() + size_t(row) * stride, size_t(cw) * 4);
+                        }
+                    }
+                    displayPixels = scaledBgra.data();
+                    bitmapWidth = cw;
+                    bitmapHeight = ch;
+                }
+            }
+        }
+#endif
         HDC hdc = GetDC(hwnd);
         if (!hdc) return;
         BITMAPINFO bmi{};
         bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = w;
-        bmi.bmiHeader.biHeight = -h; // top-down DIB
+        bmi.bmiHeader.biWidth = bitmapWidth;
+        bmi.bmiHeader.biHeight = -bitmapHeight; // top-down DIB
         bmi.bmiHeader.biPlanes = 1;
         bmi.bmiHeader.biBitCount = 32;
         bmi.bmiHeader.biCompression = BI_RGB;
         SetStretchBltMode(hdc, COLORONCOLOR);
-        StretchDIBits(hdc, 0, 0, cw, ch, 0, 0, w, h, bgra.data(), &bmi, DIB_RGB_COLORS, SRCCOPY);
+        StretchDIBits(hdc, 0, 0, cw, ch, 0, 0, bitmapWidth, bitmapHeight, displayPixels, &bmi, DIB_RGB_COLORS, SRCCOPY);
         ReleaseDC(hwnd, hdc);
 #endif
     }
 
 private:
-    void publish(std::vector<uint8_t> pixels, int w, int h, const char *label) {
+    void publish(std::vector<uint8_t> &pixels, int w, int h, const char *label) {
         if (!active.load()) return;
         {
             std::lock_guard guard(frameMutex);
-            width = w; height = h; frame = std::move(pixels);
+            width = w; height = h; frame.swap(pixels);
             sequence++;
             if (state != label) { state = label; logLocked(state); }
         }
-        blitCurrentToHwnd();
     }
     void setState(const char *message) {
         std::lock_guard guard(frameMutex);
@@ -406,8 +451,9 @@ private:
     void demo(std::stop_token cancel) {
         constexpr int w = 390, h = 844;
         int tick = 0;
+        std::vector<uint8_t> pixels;
         while (!cancel.stop_requested() && active.load()) {
-            std::vector<uint8_t> pixels(size_t(w) * h * 4);
+            pixels.resize(size_t(w) * h * 4);
             for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
                 const size_t offset = (size_t(y) * w + x) * 4;
                 const bool band = y > 168 && y < 268 && x > 26 && x < 364;
@@ -417,7 +463,7 @@ private:
                 pixels[offset + 2] = uint8_t(motion ? 240 : band ? 51 : 26);
                 pixels[offset + 3] = 255;
             }
-            publish(std::move(pixels), w, h, "Demo frame — no Android device");
+            publish(pixels, w, h, "Demo frame — no Android device");
             tick++;
             std::this_thread::sleep_for(std::chrono::milliseconds(33));
         }
@@ -481,7 +527,7 @@ private:
             av_frame_free(&decoded); av_packet_free(&packet); avcodec_free_context(&context); return;
         }
         SwsContext *scaler = nullptr;
-        std::vector<uint8_t> parameters;
+        std::vector<uint8_t> parameters, pixels;
         bool needKey = true;
         setState("Connecting to Android video…");
         while (!cancel.stop_requested() && active.load()) {
@@ -496,15 +542,18 @@ private:
             }
             uint32_t length = be32(header + 8);
             if (!length || length > MaxPacket) { setState("Invalid video packet"); break; }
-            std::vector<uint8_t> bytes(length);
-            if (!receiveAll(connection, bytes.data(), length)) break;
-            if (flags & ConfigFlag) { parameters = std::move(bytes); continue; }
+            if (flags & ConfigFlag) {
+                parameters.resize(length);
+                if (!receiveAll(connection, parameters.data(), length)) break;
+                continue;
+            }
             bool key = (flags & KeyFlag) != 0;
-            if (needKey && !key) continue;
-            if (key) bytes.insert(bytes.begin(), parameters.begin(), parameters.end());
+            size_t prefix = key ? parameters.size() : 0;
             av_packet_unref(packet);
-            if (av_new_packet(packet, int(bytes.size())) < 0) break;
-            std::memcpy(packet->data, bytes.data(), bytes.size());
+            if (av_new_packet(packet, int(prefix + length)) < 0) break;
+            if (prefix) std::memcpy(packet->data, parameters.data(), prefix);
+            if (!receiveAll(connection, packet->data + prefix, length)) break;
+            if (needKey && !key) continue;
             if (key) packet->flags |= AV_PKT_FLAG_KEY;
             if (avcodec_send_packet(context, packet) < 0) continue;
             needKey = false;
@@ -513,14 +562,14 @@ private:
                     decoded->width <= MaxHeight && decoded->height <= MaxHeight &&
                     int64_t(decoded->width) * decoded->height <= int64_t(MaxWidth) * MaxHeight) {
                     int w = decoded->width, h = decoded->height;
-                    std::vector<uint8_t> pixels(size_t(w) * h * 4);
+                    pixels.resize(size_t(w) * h * 4);
                     scaler = sws_getCachedContext(scaler, w, h, AVPixelFormat(decoded->format), w, h, AV_PIX_FMT_RGBA,
                         SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
                     if (!scaler) { setState("Video conversion failed"); break; }
                     uint8_t *planes[] = {pixels.data(), nullptr, nullptr, nullptr};
                     int strides[] = {w * 4, 0, 0, 0};
                     if (sws_scale(scaler, decoded->data, decoded->linesize, 0, h, planes, strides) > 0)
-                        publish(std::move(pixels), w, h, "Live · H.264");
+                        publish(pixels, w, h, "Live · H.264");
                 }
                 av_frame_unref(decoded);
             }
@@ -534,10 +583,19 @@ private:
     std::vector<uint8_t> frame;
     std::vector<uint8_t> bgra;
     std::vector<uint8_t> skinMaskRgba;
-    int skinMaskW = 0, skinMaskH = 0, skinCornerRadius = 0;
+    int skinMaskW = 0, skinMaskH = 0;
+    double skinCornerFraction = 0.0;
 #ifdef _WIN32
+    struct MaskPixel { size_t destination; size_t source; };
+    std::vector<MaskPixel> maskPixels;
+    int maskFrameWidth = 0, maskFrameHeight = 0;
+#ifdef NATIVECORE_HAS_FFMPEG
+    SwsContext *viewportScaler = nullptr;
+    std::vector<uint8_t> scaledBgra;
+#endif
+    uint64_t preparedSequence = 0;
     HWND regionHwnd = nullptr;
-    int regionWidth = 0, regionHeight = 0;
+    int regionWidth = 0, regionHeight = 0, regionArc = 0;
 #endif
     int width = 0, height = 0;
     uint64_t sequence = 0;
@@ -584,6 +642,46 @@ extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nStart(JNIEnv *en
 }
 extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nStop(JNIEnv *, jclass) { engine.stop(); }
 extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nStartExternal(JNIEnv *, jclass) { engine.startExternal(); }
+extern "C" JNIEXPORT jobject JNICALL Java_nativecore_NativeEngine_nMapEmulatorFrames(
+    JNIEnv *env, jclass, jstring name, jint capacity, jlongArray handle) {
+#ifdef _WIN32
+    if (!name || capacity <= 0 || capacity > MaxWidth * MaxHeight * 4) return nullptr;
+    std::string mappingName = "SHM_" + jstringToStd(env, name);
+    HANDLE mapping = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
+        0, DWORD(capacity), mappingName.c_str());
+    if (!mapping) return nullptr;
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(mapping);
+        return nullptr;
+    }
+    void *view = MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, capacity);
+    if (!view) {
+        CloseHandle(mapping);
+        return nullptr;
+    }
+    jobject buffer = env->NewDirectByteBuffer(view, capacity);
+    if (!buffer) {
+        UnmapViewOfFile(view);
+        CloseHandle(mapping);
+        return nullptr;
+    }
+    // Retain the named object handle so the emulator can open that exact mapping.
+    jlong value = static_cast<jlong>(reinterpret_cast<uintptr_t>(mapping));
+    env->SetLongArrayRegion(handle, 0, 1, &value);
+    return buffer;
+#else
+    return nullptr;
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nUnmapEmulatorFrames(
+    JNIEnv *env, jclass, jobject buffer, jlong handle) {
+#ifdef _WIN32
+    if (buffer) UnmapViewOfFile(env->GetDirectBufferAddress(buffer));
+    if (handle) CloseHandle(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(handle)));
+#endif
+}
+
 extern "C" JNIEXPORT jboolean JNICALL Java_nativecore_NativeEngine_nSubmitFrame(JNIEnv *env, jclass, jobject pixels, jint w, jint h) {
     return engine.submitFrame(env, pixels, w, h) ? JNI_TRUE : JNI_FALSE;
 }
@@ -688,8 +786,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nSkinLayoutJso
     ensureDeviceLogSink();
     return stdToJstring(env, deviceManager.skinLayoutJson(jstringToStd(env, skinPath)));
 }
-extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nSetSkinMask(JNIEnv *env, jclass, jstring maskPath, jint cornerRadius) {
-    engine.setSkinMask(jstringToStd(env, maskPath), cornerRadius);
+extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nSetSkinMask(JNIEnv *env, jclass, jstring maskPath, jint cornerRadius, jint displayWidth) {
+    engine.setSkinMask(jstringToStd(env, maskPath), cornerRadius, displayWidth);
 }
 extern "C" JNIEXPORT jbyteArray JNICALL Java_nativecore_NativeEngine_nDecodeImageRgba(JNIEnv *env, jclass, jstring filePath, jintArray outDims) {
     std::vector<uint8_t> rgba;

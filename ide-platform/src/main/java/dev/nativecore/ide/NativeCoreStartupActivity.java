@@ -17,8 +17,6 @@ import com.intellij.ui.EditorNotificationProvider;
 import com.intellij.ui.EditorNotifications;
 import org.jetbrains.annotations.NotNull;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiPredicate;
@@ -87,9 +85,9 @@ public final class NativeCoreStartupActivity implements StartupActivity.DumbAwar
         });
     }
 
-    private static void ensureReactNativeRunConfigurations(@NotNull Project project) {
-        String base = project.getBasePath();
-        if (base == null || !Files.isRegularFile(Path.of(base, "package.json"))) return;
+    static void ensureReactNativeRunConfigurations(@NotNull Project project) {
+        ReactNativeWorkspace workspace = ReactNativeWorkspace.of(project);
+        if (!workspace.isMobile()) return;
 
         RunManager runManager = RunManager.getInstance(project);
         var type = ConfigurationTypeUtil.findConfigurationType(ReactNativeConfigurationType.class);
@@ -109,7 +107,7 @@ public final class NativeCoreStartupActivity implements StartupActivity.DumbAwar
         }
         runManager.addConfiguration(metroSettings);
 
-        if (Files.isRegularFile(Path.of(base, "app.json"))) {
+        if (workspace.isExpo()) {
             var webSettings = runManager.createConfiguration("Expo Web", factory);
             if (webSettings.getConfiguration() instanceof ReactNativeConfigurationType.ReactNativeRunConfiguration rc) {
                 rc.setMode(ReactNativeConfigurationType.Mode.WEB);
@@ -163,7 +161,7 @@ public final class NativeCoreStartupActivity implements StartupActivity.DumbAwar
             || className.contains("Ultimate")
             || className.contains("TechInsightsLabPromoter")
             || className.endsWith(".LearnIdeTabFactory")
-            || className.endsWith(".PluginsTabFactory")
+            || className.endsWith(".ProjectsTabFactory")
             || className.contains("JBAcademyInteractiveCourse")
             || className.contains("Trial");
     }

@@ -83,7 +83,6 @@ public final class DeviceStageIsland extends IslandCard {
     private boolean adbNotFound;
     private int scanAngle;
     private final Timer scanTimer;
-    private boolean rotated;
     private boolean darkAppearance = true;
     private String projectTitle = "NativeCore App";
     private String activeRoute = "/index";
@@ -711,6 +710,7 @@ public final class DeviceStageIsland extends IslandCard {
     }
 
     public boolean isInspectorVisible() { return inspectLayout && isShowing(); }
+    public void toggleInspector() { toggleInspectLayout(!inspectLayout); }
     public void setOnInspectorVisibilityChanged(Consumer<Boolean> listener) { onInspectorVisibilityChanged = listener; }
 
     public void setOnInspectLine(Consumer<Integer> listener) {
@@ -951,7 +951,7 @@ public final class DeviceStageIsland extends IslandCard {
         if (deviceSkin != null && skinPath.equals(deviceSkin.skinPath())) return;
         bridge.loadSkin(skinPath).thenAccept(skin -> {
             if (skin == null || skin.backImage() == null) return;
-            bridge.applyHardwareSkinMask(skin.maskPath(), skin.cornerRadius());
+            bridge.applyHardwareSkinMask(skin.maskPath(), skin.cornerRadius(), skin.displayW());
             SwingUtilities.invokeLater(() -> setDeviceSkin(skin));
         }).exceptionally(error -> null);
     }
@@ -1018,9 +1018,9 @@ public final class DeviceStageIsland extends IslandCard {
         lastFrameNs = System.nanoTime();
         String sourceStatus = frame.status();
         boolean resized = liveSize == null || liveSize.width != frame.width() || liveSize.height != frame.height();
-        this.liveSize = new Dimension(frame.width(), frame.height());
+        if (resized) liveSize = new Dimension(frame.width(), frame.height());
         if (state != StageState.CONNECTED) setStatus(StageState.CONNECTED, "Live");
-        statusLabel.setToolTipText(sourceStatus);
+        if (!sourceStatus.equals(statusLabel.getToolTipText())) statusLabel.setToolTipText(sourceStatus);
         if (resized) { canvas.revalidate(); canvas.doLayout(); canvas.repaint(); }
         frameCounter += lastFrameSequence == 0 ? 1 : Math.max(0, frame.sequence() - lastFrameSequence);
         lastFrameSequence = frame.sequence();
@@ -1028,7 +1028,6 @@ public final class DeviceStageIsland extends IslandCard {
             fpsWindowStart = System.currentTimeMillis();
             telemetryTimer.start();
         }
-        canvas.syncNativeSurfaceVisibility();
     }
 
     private void updateTelemetry() {
@@ -1255,10 +1254,11 @@ public final class DeviceStageIsland extends IslandCard {
         private Rectangle computeViewportBounds() {
             int padX = 12;
             int padY = 10;
-            int availW = Math.max(120, getWidth() - padX * 2);
-            int availH = Math.max(180, getHeight() - padY * 2);
+            int availW = Math.max(1, getWidth() - padX * 2);
+            int availH = Math.max(1, getHeight() - padY * 2);
 
-            if (!rotated && deviceSkin != null && deviceSkin.outerW() > 0 && deviceSkin.outerH() > 0) {
+            if ((!hasLiveFrame() || liveSize.width <= liveSize.height) &&
+                    deviceSkin != null && deviceSkin.outerW() > 0 && deviceSkin.outerH() > 0) {
                 double outerRatio = deviceSkin.outerW() / (double) deviceSkin.outerH();
                 int outerH = availH;
                 int outerW = (int) Math.round(outerH * outerRatio);
@@ -1276,15 +1276,15 @@ public final class DeviceStageIsland extends IslandCard {
 
                 int dx = outerX + (int) Math.round(deviceSkin.displayX() * sx);
                 int dy = outerY + (int) Math.round(deviceSkin.displayY() * sy);
-                int dw = Math.max(40, (int) Math.round(deviceSkin.displayW() * sx));
-                int dh = Math.max(80, (int) Math.round(deviceSkin.displayH() * sy));
+                int dw = Math.max(1, outerX + (int) Math.round((deviceSkin.displayX() + deviceSkin.displayW()) * sx) - dx);
+                int dh = Math.max(1, outerY + (int) Math.round((deviceSkin.displayY() + deviceSkin.displayH()) * sy) - dy);
                 return new Rectangle(dx, dy, dw, dh);
             }
 
             skinOuterBounds = new Rectangle();
             double targetRatio = hasLiveFrame()
                 ? liveSize.width / (double) liveSize.height
-                : rotated ? (2400.0 / 1080.0) : (1080.0 / 2400.0);
+                : (1080.0 / 2400.0);
             int targetH = availH;
             int targetW = (int) Math.round(targetH * targetRatio);
             if (targetW > availW) {
@@ -1314,7 +1314,7 @@ public final class DeviceStageIsland extends IslandCard {
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
             layoutPhone();
-            boolean hasSkinFrame = !rotated && deviceSkin != null && deviceSkin.backImage() != null && skinOuterBounds.width > 0;
+            boolean hasSkinFrame = deviceSkin != null && deviceSkin.backImage() != null && skinOuterBounds.width > 0;
             if (hasSkinFrame) {
                 g.drawImage(
                     deviceSkin.backImage(),
@@ -1332,7 +1332,7 @@ public final class DeviceStageIsland extends IslandCard {
             }
 
             float arc = (hasSkinFrame && deviceSkin.cornerRadius() > 0)
-                ? (float) (deviceSkin.cornerRadius() * lastSkinScale * 2.0)
+                ? (float) (2.0 * deviceSkin.cornerRadius() * screenBounds.width / deviceSkin.displayW())
                 : 32f;
             RoundRectangle2D screenShape = new RoundRectangle2D.Float(
                 screenBounds.x, screenBounds.y, screenBounds.width, screenBounds.height, arc, arc
@@ -1416,7 +1416,7 @@ public final class DeviceStageIsland extends IslandCard {
             Shape prevClip = g.getClip();
             if (hasSkinFrame && screenBounds.width > 0 && screenBounds.height > 0) {
                 float arc = deviceSkin.cornerRadius() > 0
-                    ? (float) (deviceSkin.cornerRadius() * lastSkinScale * 2.0)
+                    ? (float) (2.0 * deviceSkin.cornerRadius() * screenBounds.width / deviceSkin.displayW())
                     : 28f;
                 RoundRectangle2D screenShape = new RoundRectangle2D.Float(
                     screenBounds.x, screenBounds.y, screenBounds.width, screenBounds.height, arc, arc

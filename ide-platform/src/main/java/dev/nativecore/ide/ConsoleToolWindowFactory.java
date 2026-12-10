@@ -30,7 +30,7 @@ public final class ConsoleToolWindowFactory implements ToolWindowFactory, DumbAw
         panel.setMetroControls(
             () -> session.run(bridge -> bridge.startMetro()),
             () -> session.run(bridge -> bridge.stopMetro()),
-            () -> session.run(bridge -> bridge.reloadJs())
+            session::reloadJavaScript
         );
         session.run(bridge -> bridge.startTerminal(panel.terminalColumns(), panel.terminalRows()));
         window.getContentManager().addContent(ContentFactory.getInstance().createContent(panel, "", false));

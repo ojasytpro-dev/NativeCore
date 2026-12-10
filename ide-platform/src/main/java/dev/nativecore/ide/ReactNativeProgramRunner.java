@@ -35,16 +35,20 @@ public final class ReactNativeProgramRunner extends GenericProgramRunner<com.int
             return null;
         }
         var project = environment.getProject();
+        if (!com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)) {
+            throw new ExecutionException("Trust this workspace before running its development tools.");
+        }
+        if (!ReactNativeWorkspace.of(project).isMobile()) {
+            throw new ExecutionException("Open a React Native or Expo workspace.");
+        }
+        if (cfg.getMode() == ReactNativeConfigurationType.Mode.WEB && !ReactNativeWorkspace.of(project).isExpo()) {
+            throw new ExecutionException("Expo Web requires an Expo workspace.");
+        }
         var session = NativeCoreProjectService.get(project);
         session.showConsole();
 
         switch (cfg.getMode()) {
-            case ANDROID -> {
-                String serial = session.requireDevice();
-                if (serial != null) {
-                    session.run(b -> b.action("run_android", serial));
-                }
-            }
+            case ANDROID -> session.runAndroid();
             case METRO -> {
                 if (cfg.isClearCache()) {
                     session.run(b -> b.action("clear_cache", ""));

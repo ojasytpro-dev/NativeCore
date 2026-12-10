@@ -1,0 +1,7 @@
+{
+  "name": "nativecore-tailwind-tools",
+  "private": true,
+  "dependencies": {
+    "@tailwindcss/language-server": "0.16.0"
+  }
+}

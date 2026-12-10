@@ -19,6 +19,8 @@ import java.util.function.Consumer;
  * Registers the React Native & Expo workspace dashboard and package toolbox tool window.
  */
 public final class ReactNativeToolWindowFactory implements ToolWindowFactory, DumbAware {
+    @Override public boolean isApplicable(@NotNull Project project) { return ReactNativeWorkspace.of(project).isMobile(); }
+
     @Override
     public void createToolWindowContent(@NotNull Project project, @NotNull ToolWindow toolWindow) {
         NativeCoreTheme.initializeFonts();
@@ -46,13 +48,8 @@ public final class ReactNativeToolWindowFactory implements ToolWindowFactory, Du
                         session.showConsole();
                         session.run(b -> b.action("clear_cache", ""));
                     }
-                    case "run_android" -> {
-                        String serial = session.requireDevice();
-                        if (serial == null) return;
-                        session.showConsole();
-                        session.run(b -> b.action("run_android", serial));
-                    }
-                    case "reload_js" -> session.run(BackendBridge::reloadJs);
+                    case "run_android" -> session.runAndroid();
+                    case "reload_js" -> session.reloadJavaScript();
                     case "dev_menu" -> {
                         String serial = session.requireDevice();
                         if (serial != null) session.run(b -> b.action("dev_menu", serial));

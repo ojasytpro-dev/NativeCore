@@ -81,4 +81,70 @@
         <variable name="NAME" expression="" defaultValue="&quot;App&quot;" alwaysStopAt="true"/>
         <context><option name="NATIVECORE_RN" value="true"/></context>
     </template>
+
+    <template name="rafce" value="import { Text, View } from 'react-native';&#10;&#10;const $NAME$ = () =&gt; {&#10;  return (&#10;    &lt;View&gt;&#10;      &lt;Text&gt;$NAME$&lt;/Text&gt;&#10;    &lt;/View&gt;&#10;  );&#10;};&#10;&#10;export default $NAME$;&#10;$END$" description="React Native arrow component with default export" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;Screen&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
+    <template name="ranfs" value="import { StyleSheet, Text, View } from 'react-native';&#10;&#10;const $NAME$ = () =&gt; (&#10;  &lt;View style={styles.container}&gt;&#10;    &lt;Text&gt;$NAME$&lt;/Text&gt;&#10;  &lt;/View&gt;&#10;);&#10;&#10;const styles = StyleSheet.create({&#10;  container: {&#10;    flex: 1,&#10;    padding: 16,&#10;  },&#10;});&#10;&#10;export default $NAME$;&#10;$END$" description="React Native arrow component with StyleSheet" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;Screen&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
+    <template name="rnfs" value="import { StyleSheet, Text, View } from 'react-native';&#10;&#10;const $NAME$ = () =&gt; (&#10;  &lt;View style={styles.container}&gt;&#10;    &lt;Text&gt;$NAME$&lt;/Text&gt;&#10;  &lt;/View&gt;&#10;);&#10;&#10;const styles = StyleSheet.create({&#10;  container: {&#10;    flex: 1,&#10;    padding: 16,&#10;  },&#10;});&#10;&#10;export default $NAME$;&#10;$END$" description="React Native arrow component with StyleSheet" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;Screen&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
+    <template name="rnf" value="import { Text, View } from 'react-native';&#10;&#10;export function $NAME$() {&#10;  return (&#10;    &lt;View&gt;&#10;      &lt;Text&gt;$END$&lt;/Text&gt;&#10;    &lt;/View&gt;&#10;  );&#10;}" description="Named React Native component" toReformat="false" toShortenFQNames="false">
+        <variable name="NAME" expression="" defaultValue="&quot;Screen&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
+    <template name="imrn" value="import { $COMPONENTS$ } from 'react-native';$END$" description="Import React Native components" toReformat="false" toShortenFQNames="false">
+        <variable name="COMPONENTS" expression="" defaultValue="&quot;View, Text&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="usestate" value="const [$STATE$, $SETTER$] = useState($INITIAL$);$END$" description="React useState hook" toReformat="false" toShortenFQNames="false">
+        <variable name="STATE" expression="" defaultValue="&quot;value&quot;" alwaysStopAt="true"/>
+        <variable name="SETTER" expression="" defaultValue="&quot;setValue&quot;" alwaysStopAt="true"/>
+        <variable name="INITIAL" expression="" defaultValue="&quot;''&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="useeffect" value="useEffect(() =&gt; {&#10;  $END$&#10;}, [$DEPS$]);" description="React useEffect hook" toReformat="false" toShortenFQNames="false">
+        <variable name="DEPS" expression="" defaultValue="&quot;&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rnrefresh" value="&lt;RefreshControl refreshing={$BUSY$} onRefresh={$REFRESH$} /&gt;$END$" description="Pull-to-refresh control" toReformat="false" toShortenFQNames="false">
+        <variable name="BUSY" expression="" defaultValue="&quot;refreshing&quot;" alwaysStopAt="true"/>
+        <variable name="REFRESH" expression="" defaultValue="&quot;onRefresh&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
+    <template name="rnswitch" value="&lt;Switch value={$VALUE$} onValueChange={$SETTER$} /&gt;$END$" description="Controlled React Native Switch" toReformat="false" toShortenFQNames="false">
+        <variable name="VALUE" expression="" defaultValue="&quot;enabled&quot;" alwaysStopAt="true"/>
+        <variable name="SETTER" expression="" defaultValue="&quot;setEnabled&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
+    <template name="rnkav" value="&lt;KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}&gt;&#10;  $END$&#10;&lt;/KeyboardAvoidingView&gt;" description="Keyboard-aware view" toReformat="false" toShortenFQNames="false">
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
+    <template name="rnloading" value="&lt;ActivityIndicator size=&quot;large&quot; accessibilityLabel=&quot;$LABEL$&quot; /&gt;$END$" description="Accessible loading indicator" toReformat="false" toShortenFQNames="false">
+        <variable name="LABEL" expression="" defaultValue="&quot;Loading&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
+    <template name="rnwindow" value="const { width, height } = useWindowDimensions();$END$" description="Responsive dimensions hook" toReformat="false" toShortenFQNames="false">
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="rncolor" value="const isDark = useColorScheme() === 'dark';$END$" description="System color scheme hook" toReformat="false" toShortenFQNames="false">
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="expopush" value="const router = useRouter();&#10;router.push('$ROUTE$');$END$" description="Navigate with Expo Router" toReformat="false" toShortenFQNames="false">
+        <variable name="ROUTE" expression="" defaultValue="&quot;/settings&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_RN" value="true"/></context>
+    </template>
+    <template name="expolayout" value="import { Stack } from 'expo-router';&#10;&#10;export default function Layout() {&#10;  return &lt;Stack /&gt;;&#10;}&#10;$END$" description="Expo Router stack layout" toReformat="false" toShortenFQNames="false">
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
+    <template name="nwbutton" value="&lt;Pressable accessibilityRole=&quot;button&quot; onPress={$HANDLER$} className=&quot;rounded-lg bg-blue-600 px-4 py-3&quot;&gt;&#10;  &lt;Text className=&quot;text-center font-semibold text-white&quot;&gt;$LABEL$&lt;/Text&gt;&#10;&lt;/Pressable&gt;$END$" description="NativeWind button" toReformat="false" toShortenFQNames="false">
+        <variable name="HANDLER" expression="" defaultValue="&quot;onPress&quot;" alwaysStopAt="true"/>
+        <variable name="LABEL" expression="" defaultValue="&quot;Continue&quot;" alwaysStopAt="true"/>
+        <context><option name="NATIVECORE_JSX" value="true"/></context>
+    </template>
 </templateSet>

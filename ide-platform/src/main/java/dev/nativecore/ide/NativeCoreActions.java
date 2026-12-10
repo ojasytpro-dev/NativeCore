@@ -28,7 +28,16 @@ public final class NativeCoreActions {
         }
     }
 
-    public static final class StartExpoWeb extends WorkspaceAction {
+    private abstract static class ExpoAction extends WorkspaceAction {
+        @Override public void update(@NotNull AnActionEvent event) {
+            super.update(event);
+            if (event.getProject() != null && !ReactNativeWorkspace.of(event.getProject()).isExpo()) {
+                event.getPresentation().setEnabledAndVisible(false);
+            }
+        }
+    }
+
+    public static final class StartExpoWeb extends ExpoAction {
         @Override public void actionPerformed(@NotNull AnActionEvent event) {
             var session = NativeCoreProjectService.get(event.getProject());
             session.showConsole();
@@ -36,7 +45,7 @@ public final class NativeCoreActions {
         }
     }
 
-    public static final class Prebuild extends WorkspaceAction {
+    public static final class Prebuild extends ExpoAction {
         @Override public void actionPerformed(@NotNull AnActionEvent event) {
             var project = event.getProject();
             if (Messages.showYesNoDialog(project,
@@ -127,15 +136,18 @@ public final class NativeCoreActions {
     }
     public static final class RunAndroid extends WorkspaceAction {
         @Override public void actionPerformed(@NotNull AnActionEvent event) {
-            var session = NativeCoreProjectService.get(event.getProject());
-            String serial = session.requireDevice();
-            if (serial == null) return;
-            session.showConsole();
-            session.run(bridge -> bridge.action("run_android", serial));
+            NativeCoreProjectService.get(event.getProject()).runAndroid();
         }
     }
     public static final class Reload extends ProjectAction {
-        @Override public void actionPerformed(@NotNull AnActionEvent event) { NativeCoreProjectService.get(event.getProject()).run(bridge -> bridge.reloadJs()); }
+        @Override public void actionPerformed(@NotNull AnActionEvent event) {
+            NativeCoreProjectService.get(event.getProject()).reloadJavaScript();
+        }
+    }
+    public static final class Inspector extends WorkspaceAction {
+        @Override public void actionPerformed(@NotNull AnActionEvent event) {
+            NativeCoreProjectService.get(event.getProject()).toggleInspector();
+        }
     }
     public static final class ClearCache extends WorkspaceAction {
         @Override public void actionPerformed(@NotNull AnActionEvent event) { NativeCoreProjectService.get(event.getProject()).run(bridge -> bridge.action("clear_cache", "")); }

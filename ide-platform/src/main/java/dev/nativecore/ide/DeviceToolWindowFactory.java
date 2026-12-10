@@ -19,7 +19,7 @@ public final class DeviceToolWindowFactory implements ToolWindowFactory, DumbAwa
         DeviceStageIsland panel = new DeviceStageIsland(session::connect,
             session::refreshDevices,
             () -> session.run(bridge -> bridge.stopStream()), session::refreshDevices,
-            () -> session.run(bridge -> bridge.reloadJs()),
+            session::reloadJavaScript,
             () -> session.engine().thenAccept(bridge -> bridge.rotate()),
             () -> session.engine().thenAccept(bridge -> bridge.devMenu()),
             dark -> session.run(bridge -> bridge.action(dark ? "dark" : "light", session.serial())),

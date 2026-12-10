@@ -28,7 +28,7 @@ public final class NativeCoreStatusBarWidgetFactory implements StatusBarWidgetFa
 
     @Override
     public boolean isAvailable(@NotNull Project project) {
-        return true;
+        return ReactNativeWorkspace.of(project).isMobile();
     }
 
     @Override
@@ -49,6 +49,9 @@ public final class NativeCoreStatusBarWidgetFactory implements StatusBarWidgetFa
     private static final class RnStatusWidget implements StatusBarWidget, StatusBarWidget.TextPresentation {
         private final Project project;
         private StatusBar statusBar;
+        private final javax.swing.Timer refresh = new javax.swing.Timer(3000, event -> refreshMetro());
+        private volatile nativecore.BackendBridge.MetroStatus metro;
+        private boolean checking;
 
         RnStatusWidget(Project project) {
             this.project = project;
@@ -72,16 +75,33 @@ public final class NativeCoreStatusBarWidgetFactory implements StatusBarWidgetFa
                     this.statusBar.updateWidget(ID);
                 }
             });
+            refresh.start();
+            refreshMetro();
+        }
+
+        private void refreshMetro() {
+            if (checking || statusBar == null || project.isDisposed()) return;
+            checking = true;
+            NativeCoreProjectService.get(project).engine().thenCompose(nativecore.BackendBridge::metroStatus)
+                .whenComplete((status, failure) -> javax.swing.SwingUtilities.invokeLater(() -> {
+                    checking = false;
+                    metro = status;
+                    if (statusBar != null) statusBar.updateWidget(ID);
+                }));
         }
 
         @Override
         public void dispose() {
+            refresh.stop();
             this.statusBar = null;
         }
 
         @Override
         public @NotNull String getText() {
-            return NativeCoreProjectService.get(project).statusBarText();
+            var current = metro;
+            String bundler = current == null ? "Metro unavailable" :
+                current.running() ? "Metro :" + current.port() : "Metro stopped";
+            return NativeCoreProjectService.get(project).statusBarText() + " · " + bundler;
         }
 
         @Override
@@ -91,15 +111,16 @@ public final class NativeCoreStatusBarWidgetFactory implements StatusBarWidgetFa
 
         @Override
         public @Nullable String getTooltipText() {
-            return NativeCoreProjectService.get(project).statusBarTooltip();
+            return "Toggle Metro logs";
         }
 
         @Override
         public @Nullable Consumer<MouseEvent> getClickConsumer() {
             return event -> {
-                var rn = ToolWindowManager.getInstance(project).getToolWindow("React Native");
-                if (rn != null) {
-                    rn.activate(null, true);
+                var console = ToolWindowManager.getInstance(project).getToolWindow("NativeCore Console");
+                if (console != null) {
+                    if (console.isVisible()) console.hide();
+                    else console.activate(null, true);
                 }
             };
         }

@@ -15,6 +15,8 @@ import org.jetbrains.annotations.NotNull;
 import nativecore.NodeToolchain;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import com.intellij.ui.DocumentAdapter;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
@@ -31,38 +33,39 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 public final class NewReactNativeProjectAction extends DumbAwareAction {
-    private enum Template {
-        COMMUNITY("React Native", "Community CLI", "file-tsx.svg",
-            "Start with native Android and iOS projects and manage the native build directly.", ""),
-        EXPO("React Native + Expo", "Expo Router", "route-screen.svg",
-            "Start with TypeScript and file-based navigation. Run in Expo Go or build a development app.", "default"),
-        NATIVEWIND("Expo + Tailwind CSS", "NativeWind", "package.svg",
-            "Start with Expo Router and TypeScript, with Tailwind utilities configured for native screens.", "default");
+    private static final String[] CATEGORIES = {"Expo (Recommended)", "React Native CLI (Bare)",
+        "Cross-Platform (Web + Mobile)", "Library / Module"};
+
+    enum Template {
+        EMPTY(0, "Empty App", "Expo", "file-tsx.svg", "Single screen with a minimal entry file.", "blank"),
+        TABS(0, "Tabs Navigation", "Expo Router", "route-screen.svg", "File-based navigation with bottom tabs.", "tabs"),
+        DRAWER(0, "Drawer + Stack", "Expo Router", "route-screen.svg", "A drawer with an Expo Router stack.", "blank-typescript"),
+        NATIVEWIND(0, "NativeWind / Tailwind Starter", "NativeWind", "package.svg", "Expo Router with NativeWind v4 and Tailwind CSS.", "default"),
+        COMMUNITY(1, "Bare Android + iOS", "Community CLI", "file-tsx.svg", "Native Android and iOS source trees.", ""),
+        WEB(2, "Web + Mobile", "Expo Web", "route-screen.svg", "A minimal Expo app configured for Android, iOS, and web.", "blank"),
+        LIBRARY(3, "React Native Library", "TypeScript", "package.svg", "A reusable React Native component package with an Expo example.", "");
 
         final String label;
         final String stack;
-        final String icon;
         final String description;
         final String expoTemplate;
+        final int category;
 
-        Template(String label, String stack, String icon, String description, String expoTemplate) {
+        Template(int category, String label, String stack, String icon, String description, String expoTemplate) {
+            this.category = category;
             this.label = label;
             this.stack = stack;
-            this.icon = icon;
             this.description = description;
             this.expoTemplate = expoTemplate;
         }
         @Override public String toString() { return label; }
 
-        List<String> command(String name) {
-            if (this == COMMUNITY) {
-                return List.of("exec", "--yes", "--", "@react-native-community/cli@latest", "init", name);
-            }
-            return List.of("exec", "--yes", "--", "create-expo-app@latest", name, "--template", expoTemplate, "--yes");
-        }
+        boolean supportsJavaScript() { return this == EMPTY || this == WEB || this == DRAWER; }
+        boolean isExpo() { return this != COMMUNITY && this != LIBRARY; }
     }
 
     @Override public void actionPerformed(@NotNull AnActionEvent event) {
@@ -72,13 +75,14 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         var parent = Path.of(dialog.location.getText().trim()).toAbsolutePath().normalize();
         var name = dialog.name.getText().trim();
         var destination = parent.resolve(name);
-        var template = dialog.template;
+        var settings = new ReactNativeScaffolder.Settings(dialog.template, name, dialog.packageId.getText().trim(),
+            dialog.language.getSelectedIndex() == 1, (String) dialog.manager.getSelectedItem(),
+            (String) dialog.minSdk.getSelectedItem());
         new Task.Backgroundable(event.getProject(), "Creating " + name, true) {
             @Override public void run(@NotNull ProgressIndicator indicator) {
                 try {
                     if (Files.exists(destination)) throw new IOException("The project folder already exists.");
-                    runNpm(parent, template.command(name), indicator, "Scaffolding " + template.label);
-                    if (template == Template.NATIVEWIND) configureNativeWind(destination, indicator);
+                    ReactNativeScaffolder.create(parent, settings, indicator);
                     if (!Files.isRegularFile(destination.resolve("package.json"))) {
                         throw new IOException("The generator did not create a package.json.");
                     }
@@ -87,17 +91,24 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
                         Messages.showErrorDialog(error.getMessage(), "Could Not Create Project"));
                     return;
                 }
-                ApplicationManager.getApplication().invokeLater(() ->
-                    ProjectUtil.openOrImport(destination, null, true));
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    com.intellij.ide.RecentProjectsManager.getInstance().setLastProjectCreationLocation(parent);
+                    var created = ProjectUtil.openOrImport(destination, null, true);
+                    if (created != null && settings.template() != Template.LIBRARY) {
+                        NativeCoreStartupActivity.ensureReactNativeRunConfigurations(created);
+                        var runManager = com.intellij.execution.RunManager.getInstance(created);
+                        var android = runManager.findConfigurationByName("React Native: Android");
+                        if (android != null) runManager.setSelectedConfiguration(android);
+                    }
+                });
             }
         }.queue();
     }
 
-    private static void configureNativeWind(Path project, ProgressIndicator indicator) throws IOException {
-        runNpm(project, List.of("install", "nativewind@^4"), indicator, "Installing NativeWind");
-        runNpm(project, List.of("exec", "--", "expo", "install", "react-native-reanimated", "react-native-safe-area-context"),
-            indicator, "Installing Expo-compatible native dependencies");
-        runNpm(project, List.of("install", "--save-dev", "tailwindcss@^3.4.17"), indicator, "Installing Tailwind CSS");
+    static void configureNativeWind(Path project, String manager, ProgressIndicator indicator) throws IOException {
+        ReactNativeScaffolder.add(project, manager, List.of("nativewind@^4", "babel-preset-expo", "tailwindcss@^3.4.17"), indicator);
+        ReactNativeScaffolder.expoInstall(project, manager,
+            List.of("react-native-reanimated", "react-native-safe-area-context"), indicator);
         Path layout = project.resolve("app/_layout.tsx");
         if (!Files.isRegularFile(layout)) layout = project.resolve("src/app/_layout.tsx");
         if (!Files.isRegularFile(layout)) throw new IOException("The Expo Router root layout is missing.");
@@ -125,7 +136,7 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         Files.writeString(layout, "import '" + cssImport + "';\n" + Files.readString(layout));
     }
 
-    private static void runNpm(Path cwd, List<String> args, ProgressIndicator indicator, String phase) throws IOException {
+    static void runTool(Path cwd, String tool, List<String> args, ProgressIndicator indicator, String phase) throws IOException {
         indicator.checkCanceled();
         indicator.setText(phase);
         var command = new ArrayList<String>();
@@ -133,10 +144,13 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         if (System.getProperty("os.name").startsWith("Windows")) {
             nodeDirectory = NodeToolchain.windowsNpmDirectory().orElseThrow(() ->
                 new IOException("NativeCore could not locate Node.js and npm. Install Node.js with npm or add its folder to Windows PATH."));
-            command.addAll(List.of(nodeDirectory.resolve("node.exe").toString(),
-                NodeToolchain.npmCli(nodeDirectory).toString()));
+            if ("npm".equals(tool)) {
+                command.addAll(List.of(nodeDirectory.resolve("node.exe").toString(), NodeToolchain.npmCli(nodeDirectory).toString()));
+            } else {
+                command.addAll(List.of("cmd.exe", "/d", "/c", tool));
+            }
         } else {
-            command.add("npm");
+            command.add(tool);
         }
         command.addAll(args);
         Path log = Files.createTempFile("nativecore-project-", ".log");
@@ -148,7 +162,21 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
             Process process = builder.start();
             try {
                 process.getOutputStream().close();
-                while (!process.waitFor(250, TimeUnit.MILLISECONDS)) indicator.checkCanceled();
+                long renderedLength = 0;
+                while (!process.waitFor(250, TimeUnit.MILLISECONDS)) {
+                    indicator.checkCanceled();
+                    try (var reader = new java.io.RandomAccessFile(log.toFile(), "r")) {
+                        if (reader.length() == renderedLength) continue;
+                        renderedLength = reader.length();
+                        reader.seek(Math.max(0, renderedLength - 512));
+                        String line = reader.readLine();
+                        while (reader.getFilePointer() < reader.length()) {
+                            String next = reader.readLine();
+                            if (next != null && !next.isBlank()) line = next;
+                        }
+                        if (line != null) indicator.setText2(line.substring(0, Math.min(line.length(), 130)));
+                    }
+                }
                 indicator.checkCanceled();
                 if (process.exitValue() != 0) {
                     try (var reader = new java.io.RandomAccessFile(log.toFile(), "r")) {
@@ -175,9 +203,15 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
 
     private static final class Wizard extends DialogWrapper {
         final JTextField name = new JTextField("my-app", 26);
-        final JTextField location = new JTextField(System.getProperty("user.home"), 26);
-        Template template = Template.EXPO;
-        private final JList<Template> gallery = new JList<>(Template.values());
+        final JTextField location = new JTextField(com.intellij.ide.RecentProjectsManager.getInstance().suggestNewProjectLocation(), 26);
+        final JTextField packageId = new JTextField(26);
+        final JComboBox<String> language = new JComboBox<>(new String[]{"JavaScript (.js/.jsx)", "TypeScript (.ts/.tsx)"});
+        final JComboBox<String> manager = new JComboBox<>(new String[]{"npm", "pnpm", "yarn", "bun"});
+        final JComboBox<String> minSdk = new JComboBox<>(new String[]{"Template default", "24", "26", "28", "30", "33", "35"});
+        Template template = Template.EMPTY;
+        private final JList<Template> gallery = new JList<>();
+        private boolean customId;
+        private boolean suggestingId;
         private final CardLayout pages = new CardLayout();
         private final JPanel content = new JPanel(pages);
         private final JButton browse = new JButton("Browse…");
@@ -195,7 +229,25 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
             browse.addActionListener(ignored -> FileChooser.chooseFile(
                 FileChooserDescriptorFactory.createSingleFolderDescriptor(), event.getProject(), null,
                 file -> location.setText(file.getPath())));
+            language.setSelectedIndex(1);
+            name.getDocument().addDocumentListener(new DocumentAdapter() {
+                @Override protected void textChanged(DocumentEvent event) { suggestId(); }
+            });
+            packageId.getDocument().addDocumentListener(new DocumentAdapter() {
+                @Override protected void textChanged(DocumentEvent event) {
+                    if (!suggestingId) customId = true;
+                }
+            });
+            suggestId();
             init();
+        }
+
+        private void suggestId() {
+            if (customId) return;
+            suggestingId = true;
+            String suffix = name.getText().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+            packageId.setText("com.nativecore." + (suffix.matches("[a-z].*") ? suffix : "app" + suffix));
+            suggestingId = false;
         }
 
         @Override protected Action[] createActions() {
@@ -203,7 +255,7 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         }
 
         @Override protected JComponent createCenterPanel() {
-            content.setPreferredSize(JBUI.size(720, 325));
+            content.setPreferredSize(JBUI.size(755, 355));
             content.add(templateGallery(), "templates");
             content.add(projectSetup(), "setup");
             return content;
@@ -212,10 +264,9 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         private JPanel templateGallery() {
             gallery.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             gallery.setLayoutOrientation(JList.HORIZONTAL_WRAP);
-            gallery.setVisibleRowCount(1);
-            gallery.setFixedCellWidth(JBUI.scale(222));
-            gallery.setFixedCellHeight(JBUI.scale(112));
-            gallery.setSelectedValue(template, true);
+            gallery.setVisibleRowCount(2);
+            gallery.setFixedCellWidth(JBUI.scale(238));
+            gallery.setFixedCellHeight(JBUI.scale(90));
             gallery.getAccessibleContext().setAccessibleName("Project templates");
             gallery.setCellRenderer((list, option, index, selected, focused) -> {
                 var tile = new JPanel(new BorderLayout(0, JBUI.scale(6)));
@@ -225,18 +276,29 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
                     BorderFactory.createLineBorder(selected
                         ? list.getSelectionForeground() : com.intellij.ui.JBColor.border()),
                     JBUI.Borders.empty(12, 12)));
-                var title = new JLabel(option.label, IconLoader.getIcon("/icons/" + option.icon,
-                    NewReactNativeProjectAction.class), SwingConstants.LEADING);
+                var title = new JLabel(option.label);
                 title.setForeground(tile.getForeground());
                 title.setFont(title.getFont().deriveFont(Font.BOLD));
                 title.setIconTextGap(JBUI.scale(8));
                 var stack = new JLabel(option.stack);
                 stack.setForeground(tile.getForeground());
+                tile.add(new TemplatePreview(option), BorderLayout.WEST);
                 tile.add(title, BorderLayout.CENTER);
                 tile.add(stack, BorderLayout.SOUTH);
                 return tile;
             });
             var description = new JLabel(template.description);
+            var categories = new JList<>(CATEGORIES);
+            categories.setFixedCellHeight(JBUI.scale(30));
+            categories.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            categories.setPreferredSize(JBUI.size(218, 128));
+            categories.getAccessibleContext().setAccessibleName("Template categories");
+            categories.addListSelectionListener(event -> {
+                if (event.getValueIsAdjusting() || categories.getSelectedIndex() < 0) return;
+                gallery.setListData(java.util.Arrays.stream(Template.values())
+                    .filter(option -> option.category == categories.getSelectedIndex()).toArray(Template[]::new));
+                gallery.setSelectedIndex(0);
+            });
             gallery.addListSelectionListener(event -> {
                 if (event.getValueIsAdjusting() || gallery.getSelectedValue() == null) return;
                 template = gallery.getSelectedValue();
@@ -249,15 +311,18 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
                             && gallery.getCellBounds(index, index).contains(event.getPoint())) doOKAction();
                 }
             });
+            categories.setSelectedIndex(0);
 
             var panel = new JPanel(new BorderLayout(0, JBUI.scale(18)));
             panel.setBorder(JBUI.Borders.empty(12, 14, 8, 14));
             panel.add(heading("Choose a template", "Select the starting point for your React Native project."), BorderLayout.NORTH);
-            var choices = new JPanel(new BorderLayout(0, JBUI.scale(16)));
-            var templates = new JPanel(new BorderLayout());
-            templates.add(gallery, BorderLayout.NORTH);
-            choices.add(templates, BorderLayout.NORTH);
-            choices.add(description);
+            var choices = new JPanel(new BorderLayout(JBUI.scale(14), JBUI.scale(8)));
+            var categoryPanel = new JPanel(new BorderLayout());
+            categoryPanel.setBorder(JBUI.Borders.customLine(com.intellij.ui.JBColor.border(), 0, 0, 0, 1));
+            categoryPanel.add(categories, BorderLayout.NORTH);
+            choices.add(categoryPanel, BorderLayout.WEST);
+            choices.add(new JScrollPane(gallery), BorderLayout.CENTER);
+            choices.add(description, BorderLayout.SOUTH);
             panel.add(choices, BorderLayout.CENTER);
             return panel;
         }
@@ -269,7 +334,11 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
             var labels = new JPanel(new GridLayout(0, 1, 0, JBUI.scale(12)));
             var fields = new JPanel(new GridLayout(0, 1, 0, JBUI.scale(12)));
             addField(labels, fields, "Project name", name, name);
+            addField(labels, fields, "Package / bundle ID", packageId, packageId);
             addField(labels, fields, "Parent folder", locationRow, location);
+            addField(labels, fields, "Language", language, language);
+            addField(labels, fields, "Package manager", manager, manager);
+            addField(labels, fields, "Minimum Android SDK", minSdk, minSdk);
             var details = new JPanel(new BorderLayout(JBUI.scale(16), 0));
             details.add(labels, BorderLayout.WEST);
             details.add(fields, BorderLayout.CENTER);
@@ -310,6 +379,12 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
                 if (template == Template.COMMUNITY && name.getText().equals("my-app")) name.setText("MyApp");
                 if (template != Template.COMMUNITY && name.getText().equals("MyApp")) name.setText("my-app");
                 selectedTemplate.setText(template.label + "  /  " + template.stack);
+                language.setEnabled(template.supportsJavaScript());
+                if (!template.supportsJavaScript()) language.setSelectedIndex(1);
+                language.setToolTipText(template.supportsJavaScript() ? null : "This starter provides TypeScript sources.");
+                packageId.setEnabled(template != Template.LIBRARY);
+                minSdk.setEnabled(template != Template.LIBRARY);
+                if (template == Template.LIBRARY) minSdk.setSelectedIndex(0);
             }
             pages.show(content, setup ? "setup" : "templates");
             setOKButtonText(setup ? "Create & Open" : "Next");
@@ -340,6 +415,10 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
             if (value.matches("(?i)con|prn|aux|nul|com[1-9]|lpt[1-9]")) {
                 return new ValidationInfo("Choose a name that Windows can use as a folder.", name);
             }
+            if (template != Template.LIBRARY &&
+                    !packageId.getText().trim().matches("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+")) {
+                return new ValidationInfo("Enter a reverse-DNS identifier such as com.nativecore.myapp.", packageId);
+            }
             try {
                 String directory = location.getText().trim();
                 if (directory.isEmpty() || !Files.isDirectory(Path.of(directory))) {
@@ -352,6 +431,32 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
                 return new ValidationInfo("Choose a valid folder path.", location);
             }
             return null;
+        }
+    }
+
+    private static final class TemplatePreview extends JComponent {
+        private final Template template;
+        TemplatePreview(Template template) {
+            this.template = template;
+            setPreferredSize(JBUI.size(34, 45));
+        }
+        @Override protected void paintComponent(java.awt.Graphics graphics) {
+            var g = (java.awt.Graphics2D) graphics.create();
+            g.setColor(com.intellij.ui.JBColor.GRAY);
+            int x = JBUI.scale(2), y = JBUI.scale(2);
+            int width = getWidth() - 2 * x, height = getHeight() - 2 * y;
+            g.drawRoundRect(x, y, width, height, JBUI.scale(5), JBUI.scale(5));
+            g.drawLine(x, y + height / 5, x + width, y + height / 5);
+            if (template == Template.TABS) {
+                g.drawLine(x, y + height * 4 / 5, x + width, y + height * 4 / 5);
+                for (int i = 1; i < 3; i++)
+                    g.drawLine(x + width * i / 3, y + height * 4 / 5, x + width * i / 3, y + height);
+            } else if (template == Template.DRAWER) {
+                g.drawLine(x + width / 3, y + height / 5, x + width / 3, y + height);
+            } else {
+                g.drawRect(x + width / 5, y + height / 3, width * 3 / 5, height / 4);
+            }
+            g.dispose();
         }
     }
 }

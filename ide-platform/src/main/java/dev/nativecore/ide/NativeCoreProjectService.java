@@ -76,7 +76,10 @@ public final class NativeCoreProjectService implements Disposable {
                         default -> console.appendLogcat(log.level(), log.text());
                     }
                 }), this::error);
-                ready.onDeviceFrame(frame -> ui(() -> { if (devices != null) devices.setFrameInfo(frame); }));
+                // The JNI bridge already coalesces frame notifications onto Swing's event thread.
+                ready.onDeviceFrame(frame -> {
+                    if (!disposed.get() && devices != null) devices.setFrameInfo(frame);
+                });
                 ready.onVideoStatus(status -> ui(() -> {
                     String value = status == null ? "" : status.toLowerCase(Locale.ROOT);
                     if (devices != null && (value.contains("error") || value.contains("failed") || value.contains("disconnected"))) {
@@ -111,9 +114,44 @@ public final class NativeCoreProjectService implements Disposable {
         return null;
     }
 
+    void runAndroid() {
+        showConsole();
+        String selected = serial();
+        run(bridge -> bridge.devices().thenCompose(online -> {
+            if (!selected.isBlank() && online.stream().anyMatch(device -> device.id().equals(selected))) {
+                return bridge.action("run_android", selected);
+            }
+            if (selected.isBlank() && online.size() == 1) {
+                String target = online.getFirst().id();
+                ui(() -> connectSerial(target));
+                return bridge.action("run_android", target);
+            }
+            ui(() -> {
+                var window = ToolWindowManager.getInstance(project).getToolWindow("Running Devices");
+                if (window != null) window.activate(null);
+                refreshDevices();
+                error(online.isEmpty() ? "Start an emulator or connect an Android device."
+                    : "Select the Android device you want to run the app on.");
+            });
+            return CompletableFuture.completedFuture(null);
+        }));
+    }
+
     void showConsole() {
         var window = ToolWindowManager.getInstance(project).getToolWindow("NativeCore Console");
         if (window != null) window.show();
+    }
+
+    void toggleInspector() {
+        var window = ToolWindowManager.getInstance(project).getToolWindow("Running Devices");
+        if (window != null) window.activate(() -> {
+            if (devices != null) devices.toggleInspector();
+        });
+    }
+
+    void reloadJavaScript() {
+        com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().saveAllDocuments();
+        run(BackendBridge::reloadJs);
     }
 
     void ui(Runnable action) {
@@ -277,9 +315,9 @@ public final class NativeCoreProjectService implements Disposable {
 
     String statusBarText() {
         var info = cachedProjectInfo;
-        String stack = info == null ? "React Native"
-            : (info.expo() ? "Expo" : "React Native");
+        String stack = (info == null ? ReactNativeWorkspace.of(project).isExpo() : info.expo()) ? "Expo" : "Bare RN";
         String target = serial();
+        if (!target.isBlank()) target = toolbarDeviceLabel();
         if (target.isBlank() && !cachedDevices.isEmpty()) target = cachedDevices.get(0).name();
         if (target.isBlank()) target = cachedAvds.isEmpty() ? "No device" : cachedAvds.get(0);
         return stack + " · " + target;

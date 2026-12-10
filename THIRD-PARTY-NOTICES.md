@@ -16,3 +16,5 @@ NativeCore includes the following open-source components. Their licenses also ac
 - FFmpeg shared libraries, FFmpeg contributors, LGPL 2.1 or later. NativeCore dynamically links these libraries. FFmpeg source and build configuration are available at https://github.com/BtbN/FFmpeg-Builds and https://ffmpeg.org. The libraries can be replaced with ABI-compatible builds.
 - MinGW-w64 and GNU compiler runtime libraries, their respective contributors, including the GCC Runtime Library Exception. Source is available at https://www.mingw-w64.org and https://gcc.gnu.org.
 - The bundled OpenJDK runtime includes its own license and notices in the runtime legal directory.
+
+- Tailwind CSS Language Server, Tailwind Labs and contributors, MIT. The bundled license and third-party notices are included with the server. Source: https://github.com/tailwindlabs/tailwindcss-intellisense

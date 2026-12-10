@@ -1,7 +1,7 @@
 //! Standard stdio LSP transport over the existing Rope/tree-sitter/tsserver engine.
 //! LSP4IJ owns editor integration, cancellation, completion UI, and marker rendering.
 use crate::{Result, editor::{AnalysisPayload, CursorQueryInput, DeltaInput, EditorEngine, OpenDocInput}, workspace};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{collections::HashMap, path::{Component, Path, PathBuf}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -177,11 +177,15 @@ impl LanguageServer for Backend {
         let document = self.query_document(&uri).await?;
         let position = params.text_document_position.position;
         let byte = byte_offset(&document.text, position).ok_or_else(|| jsonrpc::Error::invalid_params("Invalid cursor position"))?;
-        let response = self.engine.completions(CursorQueryInput { path: document.path.clone(), revision: document.revision, offset: document.text[..byte].encode_utf16().count() }).await.map_err(jsonrpc::Error::invalid_params)?;
+        let offset = document.text[..byte].encode_utf16().count();
+        let response = self.engine.lsp_completions(CursorQueryInput { path: document.path.clone(), revision: document.revision, offset }).await.map_err(jsonrpc::Error::invalid_params)?;
         self.current(&uri, document.revision).await?;
         let range = Range::new(utf16_position(&document.text, response.replace_start), position);
-        let items = response.items.into_iter().map(|item| {
-            let item_range = if item.insert_text.starts_with('<') && response.replace_start > 0
+        let is_incomplete = response.items.len() >= 100;
+        let items = response.items.into_iter().enumerate().map(|(index, item)| {
+            let item_range = if let Some(span) = item.ts_span.as_ref().and_then(|span| ts_range(&document.text, span)) {
+                span
+            } else if item.ts_entry.is_none() && item.insert_text.starts_with('<') && response.replace_start > 0
                 && document.text.encode_utf16().nth(response.replace_start - 1) == Some(u16::from(b'<')) {
                 Range::new(utf16_position(&document.text, response.replace_start - 1), position)
             } else { range };
@@ -189,13 +193,14 @@ impl LanguageServer for Backend {
                 label: item.label,
                 kind: Some(match item.kind.as_str() { "C" => CompletionItemKind::CLASS, "f" => CompletionItemKind::FUNCTION, "S" => CompletionItemKind::SNIPPET, "T" => CompletionItemKind::MODULE, _ => CompletionItemKind::PROPERTY }),
                 detail: Some(item.detail),
+                sort_text: Some(format!("{index:04}")),
                 insert_text_format: Some(if item.is_snippet { InsertTextFormat::SNIPPET } else { InsertTextFormat::PLAIN_TEXT }),
                 text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(item_range, item.insert_text))),
-                data: Some(json!({"uri": uri, "revision": document.revision, "symbol": item.auto_import_symbol, "module": item.auto_import_from})),
+                data: Some(json!({"uri": uri, "revision": document.revision, "symbol": item.auto_import_symbol, "module": item.auto_import_from, "entry": item.ts_entry, "offset": offset})),
                 ..Default::default()
             }
         }).collect();
-        Ok(Some(CompletionResponse::List(CompletionList { is_incomplete: false, items })))
+        Ok(Some(CompletionResponse::List(CompletionList { is_incomplete, items })))
     }
 
     async fn completion_resolve(&self, mut item: CompletionItem) -> jsonrpc::Result<CompletionItem> {
@@ -203,6 +208,46 @@ impl LanguageServer for Backend {
         let uri: Url = serde_json::from_value(data["uri"].clone()).map_err(|error| jsonrpc::Error::invalid_params(error.to_string()))?;
         let document = self.query_document(&uri).await?;
         if data["revision"].as_u64() != Some(document.revision) { return self.current(&uri, data["revision"].as_u64().unwrap_or(0)).await.map(|_| item); }
+        if let (Some(entry), Some(offset)) = (data.get("entry").filter(|e| e.is_object()), data["offset"].as_u64()) {
+            let detail = self.engine.lsp_completion_detail(CursorQueryInput {
+                path: document.path.clone(), revision: document.revision, offset: offset as usize,
+            }, entry.clone()).await;
+            self.current(&uri, document.revision).await?;
+            if let Some((file, detail)) = detail {
+                let display = ts_display_parts(&detail["displayParts"]);
+                let documentation = ts_display_parts(&detail["documentation"]);
+                if !display.is_empty() { item.detail = Some(display); }
+                if !documentation.is_empty() { item.documentation = Some(Documentation::String(documentation)); }
+                let mut edits = Vec::new();
+                if let Some(actions) = detail["codeActions"].as_array() {
+                    // Resolve only edits targeting the open document, using the compiler's exact ranges.
+                    for change in actions.iter().flat_map(|action| action["changes"].as_array().into_iter().flatten()) {
+                        let same_file = change["fileName"].as_str().is_some_and(|name| {
+                            let name = name.replace('\\', "/");
+                            if cfg!(windows) { name.eq_ignore_ascii_case(&file) } else { name == file }
+                        });
+                        if !same_file { continue; }
+                        for edit in change["textChanges"].as_array().into_iter().flatten() {
+                            if let (Some(range), Some(text)) = (ts_range(&document.text, edit), edit["newText"].as_str()) {
+                                edits.push(TextEdit::new(range, text.to_owned()));
+                            }
+                        }
+                    }
+                }
+                if !edits.is_empty() {
+                    if let Some(CompletionTextEdit::Edit(primary)) = item.text_edit.as_mut() {
+                        edits.retain(|edit| {
+                            if edit.range.start == edit.range.end && edit.range.start == primary.range.start {
+                                primary.new_text = edit.new_text.clone() + &primary.new_text;
+                                false
+                            } else { edit.range.end <= primary.range.start || edit.range.start >= primary.range.end }
+                        });
+                    }
+                    item.additional_text_edits = Some(edits);
+                }
+            }
+            return Ok(item);
+        }
         if let (Some(symbol), Some(module)) = (data["symbol"].as_str(), data["module"].as_str()) {
             if let Some(edit) = import_edit(&document.text, symbol, module) {
                 if let Some(CompletionTextEdit::Edit(primary)) = item.text_edit.as_mut() {
@@ -289,6 +334,23 @@ fn relative_path(root: &Path, uri: &Url) -> Result<String> {
         if cfg!(windows) { a.as_os_str().to_string_lossy().to_lowercase() == b.as_os_str().to_string_lossy().to_lowercase() } else { a == b }
     }) { return Err("Document is outside the workspace".into()); }
     Ok(components[root_components.len()..].iter().collect::<PathBuf>().to_string_lossy().replace('\\', "/"))
+}
+
+fn ts_display_parts(parts: &Value) -> String {
+    parts.as_array().into_iter().flatten()
+        .filter_map(|part| part["text"].as_str()).collect()
+}
+
+fn ts_range(text: &str, span: &Value) -> Option<Range> {
+    let position = |value: &Value| {
+        let line = u32::try_from(value["line"].as_u64()?).ok()?.checked_sub(1)?;
+        let column = u32::try_from(value["offset"].as_u64()?).ok()?.checked_sub(1)?;
+        let position = Position::new(line, column);
+        byte_offset(text, position).map(|_| position)
+    };
+    let start = position(&span["start"])?;
+    let end = position(&span["end"])?;
+    (start <= end).then(|| Range::new(start, end))
 }
 
 fn byte_offset(text: &str, position: Position) -> Option<usize> {

@@ -92,6 +92,10 @@ pub struct CompletionCandidate {
     pub auto_import_from: Option<String>,
     pub is_snippet: bool,
     pub score: i32,
+    #[serde(skip)]
+    pub ts_entry: Option<Value>,
+    #[serde(skip)]
+    pub ts_span: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -395,6 +399,9 @@ impl TsServerClient {
                     "preferences": {
                         "includeCompletionsForModuleExports": true,
                         "includeCompletionsWithInsertText": true,
+                        "includeCompletionsWithSnippetText": true,
+                        "includeCompletionsWithClassMemberSnippets": true,
+                        "includeCompletionsWithObjectLiteralMethodSnippets": true,
                         "includeAutomaticOptionalChainCompletions": true
                     }
                 }),
@@ -685,6 +692,14 @@ impl EditorEngine {
     }
 
     pub async fn completions(&self, input: CursorQueryInput) -> Result<CompletionsResponse> {
+        self.complete(input, false).await
+    }
+
+    pub async fn lsp_completions(&self, input: CursorQueryInput) -> Result<CompletionsResponse> {
+        self.complete(input, true).await
+    }
+
+    async fn complete(&self, input: CursorQueryInput, deferred: bool) -> Result<CompletionsResponse> {
         let key = normalize_rel(&input.path);
         let (ts_pos, prefix, replace_start, char_before, ts_file_content) = {
             let docs = self.docs.lock().map_err(|_| "editor lock poisoned")?;
@@ -708,9 +723,10 @@ impl EditorEngine {
             )
         };
 
-        let mut items = builtin_snippets_for_prefix(&prefix);
+        let member_access = matches!(char_before, Some('.' | '"' | '\''));
+        let mut items = if deferred && member_access { Vec::new() } else { builtin_snippets_for_prefix(&prefix) };
         let mut seen: HashSet<String> = items.iter().map(|i| i.label.clone()).collect();
-        for rn_item in builtin_rn_items(&prefix, char_before) {
+        for rn_item in builtin_rn_items(&prefix, char_before).into_iter().filter(|_| !deferred || !member_access) {
             if seen.insert(rn_item.label.clone()) {
                 items.push(rn_item);
             }
@@ -733,13 +749,14 @@ impl EditorEngine {
                 )
                 .await
             {
+                let partial_span = resp.pointer("/body/optionalReplacementSpan");
                 let entries = resp
                     .pointer("/body/entries")
                     .and_then(Value::as_array)
-                    .cloned()
+                    .map(Vec::as_slice)
                     .unwrap_or_default();
-                let mut ranked: Vec<(i32, Value)> = entries
-                    .into_iter()
+                let mut ranked: Vec<(i32, &Value)> = entries
+                    .iter()
                     .filter_map(|e| {
                         let name = e.get("name")?.as_str()?;
                         if !prefix.is_empty()
@@ -753,11 +770,17 @@ impl EditorEngine {
                     })
                     .collect();
                 ranked.sort_by(|a, b| b.0.cmp(&a.0));
-                ranked.truncate(24);
+                ranked.truncate(if deferred { 100 } else { 24 });
 
                 for (idx, (score, e)) in ranked.into_iter().enumerate() {
                     let name = e.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
-                    if name.is_empty() || !seen.insert(name.clone()) {
+                    let source = e.get("source").and_then(Value::as_str);
+                    let key = if deferred {
+                        format!("{name}\0{}", source.unwrap_or_default())
+                    } else {
+                        name.clone()
+                    };
+                    if name.is_empty() || !seen.insert(key) {
                         continue;
                     }
                     let ts_kind = e.get("kind").and_then(Value::as_str).unwrap_or("property");
@@ -775,7 +798,7 @@ impl EditorEngine {
                         })
                         .unwrap_or_default();
 
-                    if !src.is_empty() && idx < 6 {
+                    if !deferred && !src.is_empty() && idx < 6 {
                         if let Ok(det) = ts
                             .request(
                                 "completionEntryDetails",
@@ -817,17 +840,19 @@ impl EditorEngine {
                         }
                     }
 
-                    let insert_text = if kind == "C" && char_before == Some('<') {
+                    let insert_text = if deferred {
+                        e.get("insertText").and_then(Value::as_str).unwrap_or(&name).to_owned()
+                    } else if kind == "C" && char_before == Some('<') {
                         format!("<{name} $0></{name}>")
                     } else {
                         name.clone()
                     };
-                    let replace = if char_before == Some('<') && replace_start > 0 {
-                        replace_start
-                    } else {
-                        replace_start
-                    };
-                    let _ = replace;
+                    let ts_entry = deferred.then(|| {
+                        let mut entry = json!({"name": name});
+                        if let Some(source) = source { entry["source"] = json!(source); }
+                        if let Some(data) = e.get("data") { entry["data"] = data.clone(); }
+                        entry
+                    });
                     items.push(CompletionCandidate {
                         kind,
                         label: name,
@@ -836,8 +861,10 @@ impl EditorEngine {
                         insert_text,
                         auto_import_symbol: auto_symbol,
                         auto_import_from: auto_from,
-                        is_snippet: false,
+                        is_snippet: deferred && e.get("isSnippet").and_then(Value::as_bool).unwrap_or(false),
                         score,
+                        ts_entry,
+                        ts_span: if deferred { e.get("replacementSpan").or(partial_span).cloned() } else { None },
                     });
                 }
             }
@@ -846,7 +873,7 @@ impl EditorEngine {
         items.sort_by(|a, b| b.score.cmp(&a.score));
         Ok(CompletionsResponse {
             revision: input.revision,
-            replace_start: if char_before == Some('<') && replace_start > 0 {
+            replace_start: if !deferred && char_before == Some('<') && replace_start > 0 {
                 replace_start - 1
             } else {
                 replace_start
@@ -854,6 +881,24 @@ impl EditorEngine {
             prefix,
             items,
         })
+    }
+
+    pub async fn lsp_completion_detail(&self, input: CursorQueryInput, entry: Value) -> Option<(String, Value)> {
+        let key = normalize_rel(&input.path);
+        let position = {
+            let docs = self.docs.lock().ok()?;
+            let doc = docs.get(&key)?;
+            doc.utf16_to_ts_pos(input.offset)
+        };
+        let ts = self.ensure_ts().await?;
+        let file = ts.abs_file(&key);
+        let response = ts.request("completionEntryDetails", json!({
+            "file": file,
+            "line": position.0,
+            "offset": position.1,
+            "entryNames": [entry]
+        }), 2000).await.ok()?;
+        Some((file, response.pointer("/body/0")?.clone()))
     }
 
     pub async fn quickinfo(&self, input: CursorQueryInput) -> Result<QuickInfoResponse> {
@@ -1392,6 +1437,8 @@ fn builtin_snippets_for_prefix(prefix: &str) -> Vec<CompletionCandidate> {
             auto_import_symbol: None,
             auto_import_from: None,
             is_snippet: true,
+            ts_entry: None,
+            ts_span: None,
             score: 1200,
         })
         .collect()
@@ -1445,6 +1492,8 @@ fn builtin_rn_items(prefix: &str, char_before: Option<char>) -> Vec<CompletionCa
                 auto_import_symbol: Some((*label).to_owned()),
                 auto_import_from: Some((*src).to_owned()),
                 is_snippet: jsx && *kind == "C",
+                ts_entry: None,
+                ts_span: None,
                 score: if jsx { 1100 } else { 950 },
             }
         })

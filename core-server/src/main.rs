@@ -173,6 +173,7 @@ async fn main() -> Result<()> {
         .route("/rn/routes", get(routes))
         .route("/rn/project", get(project_info))
         .route("/metro/start", post(start_metro))
+        .route("/metro/status", get(metro_status))
         .route("/metro/stop", post(stop_metro))
         .route("/rn/action", post(rn_action))
         .route("/ws/logs", get(ws_logs))
@@ -384,6 +385,13 @@ async fn start_metro(State(app): State<Shared>, Json(options): Json<MetroOptions
     launch_metro(&app, options).await?;
     ok()
 }
+
+async fn metro_status(State(app): State<Shared>) -> Api<Value> {
+    let root = app.root().await?;
+    let running = probe_metro(8081, &root).await == Some(true);
+    let expo = workspace::is_expo(&workspace::package(&root).await?);
+    Ok(Json(json!({"running": running, "port": 8081, "expo": expo})))
+}
 async fn launch_metro(app: &Engine, options: MetroOptions) -> Result<()> {
     let root = app.root().await?;
     let package = workspace::package(&root).await?;
@@ -406,6 +414,21 @@ async fn launch_metro(app: &Engine, options: MetroOptions) -> Result<()> {
     if let Some(job) = current.take() {
         finish(job).await?;
     }
+    if let Some(matches_workspace) = probe_metro(port, &root).await {
+        if matches_workspace {
+            if options.clear || options.web {
+                return Err(format!(
+                    "This project's Metro is already running on port {port}. Stop the command that started it before restarting with Web or clearing its cache."
+                ));
+            }
+            app.log("metro", "info", &format!("Using this project's running Metro on port {port}."));
+            return Ok(());
+        }
+        return Err(format!("Metro cannot use port {port}. Stop the process using it or select a free Metro port."));
+    }
+    TcpListener::bind(("0.0.0.0", port)).await.map_err(|error| {
+        format!("Metro cannot use port {port}: {error}. Select a free Metro port.")
+    })?;
     let mut cmd = process::command("npx");
     cmd.current_dir(workspace::strip_win_prefix(&root.to_string_lossy()))
         .args([
@@ -424,6 +447,36 @@ async fn launch_metro(app: &Engine, options: MetroOptions) -> Result<()> {
     *current = Some(app.command(cmd, "metro")?);
     Ok(())
 }
+
+async fn probe_metro(port: u16, root: &std::path::Path) -> Option<bool> {
+    let mut stream = tokio::time::timeout(
+        Duration::from_secs(1), TcpStream::connect(("127.0.0.1", port)),
+    ).await.ok()?.ok()?;
+    Some(metro_matches_workspace(&mut stream, root).await)
+}
+
+async fn metro_matches_workspace(stream: &mut TcpStream, root: &std::path::Path) -> bool {
+    let response = tokio::time::timeout(Duration::from_secs(2), async {
+        stream.write_all(b"GET /status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await?;
+        let mut response = Vec::new();
+        stream.take(16 * 1024).read_to_end(&mut response).await?;
+        Ok::<_, std::io::Error>(response)
+    }).await;
+    let Ok(Ok(response)) = response else { return false };
+    let Ok(response) = std::str::from_utf8(&response) else { return false };
+    let Some((headers, body)) = response.split_once("\r\n\r\n") else { return false };
+    if !headers.lines().next().is_some_and(|status| status.split_whitespace().nth(1) == Some("200"))
+        || !body.contains("packager-status:running")
+    {
+        return false;
+    }
+    let reported = headers.lines().skip(1).filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("X-React-Native-Project-Root"));
+    let Some((_, encoded)) = reported else { return false };
+    let Ok(path) = percent_encoding::percent_decode_str(encoded.trim()).decode_utf8() else { return false };
+    tokio::fs::canonicalize(path.as_ref()).await.is_ok_and(|reported_root| reported_root == root)
+}
+
 async fn stop_metro(State(app): State<Shared>) -> Api<Value> {
     let _guard = app.actions.lock().await;
     if let Some(job) = app.metro.lock().await.take() {

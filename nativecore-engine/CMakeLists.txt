@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 project(nativecore_engine VERSION 0.3.0 LANGUAGES CXX)
 
+# Native video conversion is CPU-heavy. Optimize single-config builds by default.
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 find_package(JNI REQUIRED)
 add_library(nativecore_engine SHARED engine.cpp)
 target_compile_features(nativecore_engine PRIVATE cxx_std_20)
