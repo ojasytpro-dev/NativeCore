@@ -76,7 +76,7 @@ jobs:
           MSYS_PATH: ${{ steps.msys.outputs.msys2-location }}
         run: |
           "$env:MSYS_PATH\ucrt64\bin" >> $env:GITHUB_PATH
-          choco install innosetup --version=6.4.3 --allow-downgrade -y --no-progress
+          choco install innosetup --version=6.7.1 --allow-downgrade -y --no-progress
           if ($LASTEXITCODE -notin 0,3010) { throw 'Inno Setup installation failed' }
           if (!(Test-Path "$env:FFMPEG_ROOT/include/libavcodec/avcodec.h")) {
             $asset = (gh api repos/BtbN/FFmpeg-Builds/releases/latest | ConvertFrom-Json).assets |
