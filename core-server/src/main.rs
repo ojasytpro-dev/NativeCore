@@ -4,6 +4,8 @@ mod lsp;
 mod process;
 mod stream;
 mod terminal;
+mod typescript;
+mod updates;
 mod workspace;
 
 use axum::{
@@ -131,7 +133,18 @@ impl Engine {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("--lsp") {
+    if std::env::args_os().nth(1).is_some_and(|mode| mode == "check_for_updates") {
+        return updates::run().await;
+    }
+    if std::env::args_os().nth(1).is_some_and(|mode| mode == "--lsp") {
+        let mut args = std::env::args_os().skip(2);
+        let parent = args.next().and_then(|pid| pid.to_str()?.parse::<u32>().ok());
+        if let Some(node) = args.next() {
+            let parent = parent.filter(|pid| *pid > 0 && *pid != std::process::id())
+                .ok_or("Expected an IDE parent PID")?;
+            let server = args.next().ok_or("Expected a TypeScript language server path")?;
+            return typescript::run(parent, node, server.into()).await;
+        }
         return lsp::run().await;
     }
     let parent = std::env::args()
@@ -435,6 +448,7 @@ async fn launch_metro(app: &Engine, options: MetroOptions) -> Result<()> {
             "--no-install",
             if expo { "expo" } else { "react-native" },
             "start",
+            "--max-workers", "2",
             "--port",
             &port.to_string(),
         ]);
@@ -543,7 +557,7 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
             .await?;
             return ok();
         }
-        "run_android" | "prebuild_clean" | "doctor" | "npm_script" => {
+        "run_android" | "reinstall_debug" | "prebuild_clean" | "doctor" | "npm_script" => {
             let root = app.root().await?;
             let mut task = app.task.lock().await;
             if task.as_ref().is_some_and(|job| !job.done.is_cancelled()) {
@@ -554,9 +568,17 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
             let mut command = process::command(if input.action == "npm_script" { "npm" } else { "npx" });
             command.current_dir(workspace::strip_win_prefix(&root.to_string_lossy()));
             match input.action.as_str() {
-                "run_android" => {
+                "run_android" | "reinstall_debug" => {
                     if !android::valid_serial(serial) {
                         return Err("Select an online Android device.".to_owned().into());
+                    }
+                    if input.action == "reinstall_debug" {
+                        let id = workspace::project_info(&root).await?.android_package;
+                        if id.is_empty() || input.value.as_deref() != Some(id.as_str()) {
+                            return Err("Android package changed or is missing. Confirm the target again.".to_owned().into());
+                        }
+                        android::uninstall_debug(serial, &id).await?;
+                        app.log("metro", "info", "Debug app removed. Building and installing a fresh copy…");
                     }
                     if expo {
                         command.args(["--no-install", "expo", "run:android", "--device", serial]);
@@ -618,8 +640,21 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
             )
             .await?
         }
-        "metro_reverse" => android::args(serial, &["reverse", "tcp:8081", "tcp:8081"]).await?,
+        "metro_reverse" | "preview_ready" => {
+            android::args(serial, &["reverse", "tcp:8081", "tcp:8081"]).await?;
+            if input.action == "preview_ready" {
+                let root = app.root().await?;
+                if probe_metro(8081, &root).await != Some(true) {
+                    return Err("Metro is not ready for this workspace.".to_owned().into());
+                }
+                let info = workspace::project_info(&root).await?;
+                let reload = android::launch_preview(serial, &info.android_package, info.expo).await?;
+                return Ok(Json(json!({"reload": reload})));
+            }
+            return ok();
+        }
         "dev_menu" => android::args(serial, &["shell", "input", "keyevent", "82"]).await?,
+        "toggle_theme" => android::toggle_night(serial).await?,
         "dark" | "light" => {
             let mode = if input.action == "dark" { "yes" } else { "no" };
             android::args(serial, &["shell", "cmd", "uimode", "night", mode]).await?
@@ -691,7 +726,6 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
         "gradle_clean" => {
             let root = app.root().await?;
             let android_dir = root.join("android");
-            let gradlew_name = if cfg!(windows) { "gradlew.bat" } else { "./gradlew" };
             let gradlew_file = if cfg!(windows) { android_dir.join("gradlew.bat") } else { android_dir.join("gradlew") };
             if !gradlew_file.is_file() {
                 return Err("No android/gradlew wrapper found. Run Expo Prebuild or use a React Native CLI project.".to_owned().into());
@@ -700,9 +734,10 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
             if task.as_ref().is_some_and(|job| !job.done.is_cancelled()) {
                 return Err("A project task is already running.".to_owned().into());
             }
-            let mut command = process::command(gradlew_name);
+            let mut command = process::command(&workspace::strip_win_prefix(&gradlew_file.to_string_lossy()));
             command.current_dir(workspace::strip_win_prefix(&android_dir.to_string_lossy()));
-            command.arg("clean");
+            command.args(["clean", "--console=plain"]);
+            app.log("metro", "info", "Cleaning Android build with Gradle…");
             *task = Some(app.command(command, "metro")?);
             return ok();
         }

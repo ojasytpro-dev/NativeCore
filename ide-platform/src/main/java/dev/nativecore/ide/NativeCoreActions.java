@@ -104,13 +104,7 @@ public final class NativeCoreActions {
 
     public static final class DeepLink extends ProjectAction {
         @Override public void actionPerformed(@NotNull AnActionEvent event) {
-            var project = event.getProject();
-            var session = NativeCoreProjectService.get(project);
-            String serial = session.requireDevice();
-            if (serial == null) return;
-            String uri = Messages.showInputDialog(project, "Enter the app link or custom-scheme URL.",
-                "Open Android Deep Link", Messages.getQuestionIcon());
-            if (uri != null && !uri.isBlank()) session.run(bridge -> bridge.action("deep_link", serial, uri.trim()));
+            NativeCoreProjectService.get(event.getProject()).openDeepLink();
         }
     }
 
@@ -150,14 +144,14 @@ public final class NativeCoreActions {
         }
     }
     public static final class ClearCache extends WorkspaceAction {
-        @Override public void actionPerformed(@NotNull AnActionEvent event) { NativeCoreProjectService.get(event.getProject()).run(bridge -> bridge.action("clear_cache", "")); }
+        @Override public void actionPerformed(@NotNull AnActionEvent event) { var session = NativeCoreProjectService.get(event.getProject()); session.showConsole(); session.run(bridge -> bridge.action("clear_cache", "")); }
     }
     public static final class Doctor extends WorkspaceAction {
         @Override public void actionPerformed(@NotNull AnActionEvent event) { var session = NativeCoreProjectService.get(event.getProject()); session.showConsole(); session.run(bridge -> bridge.action("doctor", "")); }
     }
     public static final class DevMenu extends ProjectAction {
         @Override public void actionPerformed(@NotNull AnActionEvent event) {
-            var session = NativeCoreProjectService.get(event.getProject()); session.run(bridge -> bridge.action("dev_menu", session.serial()));
+            NativeCoreProjectService.get(event.getProject()).deviceAction("dev_menu");
         }
     }
     public static final class ShowDevices extends ProjectAction {
@@ -183,6 +177,29 @@ public final class NativeCoreActions {
             session.run(bridge -> bridge.action("clear_app_data", serial));
         }
     }
+    public static final class ReinstallDebug extends WorkspaceAction {
+        @Override public void actionPerformed(@NotNull AnActionEvent event) {
+            var project = event.getProject();
+            var session = NativeCoreProjectService.get(project);
+            String target = session.requireDevice();
+            if (target == null) return;
+            session.run(bridge -> bridge.projectInfo().thenAccept(info -> session.ui(() -> {
+                String id = info.androidPackage();
+                if (id.isBlank()) {
+                    session.error("Set the Android application ID in app.json or android/app/build.gradle first.");
+                    return;
+                }
+                if (Messages.showYesNoDialog(project,
+                        "Uninstall " + id + " from " + target + " and erase its app data?\n" +
+                        "If the new build fails, the previous app will remain uninstalled.",
+                        "Reinstall Debug App", "Uninstall and Rebuild", "Cancel",
+                        Messages.getWarningIcon()) != Messages.YES) return;
+                session.showConsole();
+                session.run(api -> api.action("reinstall_debug", target, id));
+            })));
+        }
+    }
+
     public static final class GradleClean extends WorkspaceAction {
         @Override public void actionPerformed(@NotNull AnActionEvent event) {
             var session = NativeCoreProjectService.get(event.getProject());

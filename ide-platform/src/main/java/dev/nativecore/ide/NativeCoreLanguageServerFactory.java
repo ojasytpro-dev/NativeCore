@@ -4,9 +4,23 @@ import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.ide.trustedProjects.TrustedProjects;
 import com.intellij.openapi.project.Project;
 import com.redhat.devtools.lsp4ij.LanguageServerFactory;
+import com.redhat.devtools.lsp4ij.ServerStatus;
+import com.redhat.devtools.lsp4ij.client.LanguageClientImpl;
 import com.redhat.devtools.lsp4ij.server.OSProcessStreamConnectionProvider;
 import com.redhat.devtools.lsp4ij.server.StreamConnectionProvider;
 import org.jetbrains.annotations.NotNull;
+
+import com.redhat.devtools.lsp4ij.client.features.LSPClientFeatures;
+import com.redhat.devtools.lsp4ij.client.features.LSPCompletionFeature;
+import com.redhat.devtools.lsp4ij.features.completion.CompletionPrefix;
+import com.intellij.codeInsight.completion.CompletionResultSet;
+import com.intellij.codeInsight.lookup.LookupElement;
+import org.eclipse.lsp4j.CompletionItem;
+import org.eclipse.lsp4j.ConfigurationParams;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.nio.file.Path;
+import java.util.Map;
 
 /** Uses LSP4IJ's native editor integration and lifecycle-managed stdio transport. */
 public final class NativeCoreLanguageServerFactory implements LanguageServerFactory {
@@ -14,11 +28,62 @@ public final class NativeCoreLanguageServerFactory implements LanguageServerFact
         if (!TrustedProjects.isProjectTrusted(project)) {
             throw new IllegalStateException("Trust this project before starting its TypeScript language service.");
         }
-        GeneralCommandLine command = new GeneralCommandLine(NativeCorePaths.engine().toString(),
-            "--lsp", Long.toString(ProcessHandle.current().pid()));
+        project.getService(PredictionService.class).start();
+        Path engine = NativeCorePaths.engine();
+        Path home = Path.of(System.getProperty("nativecore.typescript.home", engine.getParent().toString()));
+        Path server = home.resolve("node_modules/@vtsls/language-server/bin/vtsls.js");
+        String node = NativeCorePaths.languageServerNode();
+        var command = new GeneralCommandLine(engine.toString(), "--lsp",
+            Long.toString(ProcessHandle.current().pid()), node, server.toAbsolutePath().toString());
         if (project.getBasePath() != null) command.withWorkDirectory(project.getBasePath());
-        OSProcessStreamConnectionProvider provider = new OSProcessStreamConnectionProvider();
-        provider.setCommandLine(command);
-        return provider;
+        return new OSProcessStreamConnectionProvider(command);
+    }
+
+    @Override public @NotNull LSPClientFeatures createClientFeatures() {
+        return new LSPClientFeatures().setCompletionFeature(new LSPCompletionFeature() {
+            @Override public void addLookupItem(LSPCompletionContext context, CompletionPrefix prefix,
+                                                CompletionResultSet result, LookupElement element,
+                                                int priority, CompletionItem item) {
+                // Keep vtsls' ordering within the group and LSP4IJ's insertion/resolve handlers.
+                super.addLookupItem(context, prefix, result, element, priority + 1000, item);
+            }
+        });
+    }
+
+    private static final Map<String, Object> SETTINGS = Map.of(
+        "typescript", Map.of(
+            "tsserver", Map.of("useSeparateSyntaxServer", "auto", "useSyntaxServer", "auto", "maxTsServerMemory", 4096),
+            "preferences", Map.of("preferTypeOnlyAutoImports", true),
+            "autoClosingTags", false),
+        "javascript", Map.of("autoClosingTags", false),
+        "js/ts", Map.of("implicitProjectConfig", Map.of("checkJs", true)),
+        "vtsls", Map.of("autoUseWorkspaceTsdk", true, "experimental", Map.of(
+            "completion", Map.of("enableServerSideFuzzyMatch", true, "entriesLimit", 100))));
+
+    private static Object section(String name) {
+        Object value = SETTINGS;
+        if (name == null || name.isBlank()) return value;
+        for (String key : name.split("\\.")) {
+            if (!(value instanceof Map<?, ?> map)) return null;
+            value = map.get(key);
+        }
+        return value;
+    }
+
+    @Override public @NotNull LanguageClientImpl createLanguageClient(@NotNull Project project) {
+        return new LanguageClientImpl(project) {
+            @Override protected Object createSettings() {
+                return SETTINGS;
+            }
+
+            @Override public CompletableFuture<List<Object>> configuration(ConfigurationParams params) {
+                return CompletableFuture.completedFuture(params.getItems().stream()
+                    .map(item -> section(item.getSection())).toList());
+            }
+
+            @Override public void handleServerStatusChanged(ServerStatus status) {
+                if (status == ServerStatus.started) triggerChangeConfiguration();
+            }
+        };
     }
 }

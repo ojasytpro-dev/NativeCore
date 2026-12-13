@@ -4,7 +4,6 @@ import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
-import com.intellij.openapi.wm.ToolWindowManager;
 import com.nativecore.ui.DeviceManagerPanel;
 import nativecore.BackendBridge;
 import org.jetbrains.annotations.NotNull;
@@ -79,10 +78,6 @@ public final class DeviceManagerToolWindowFactory implements ToolWindowFactory, 
             @Override
             public void openInRunningDevices(String serial) {
                 com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater(() -> {
-                    ToolWindow running = ToolWindowManager.getInstance(project).getToolWindow("Running Devices");
-                    if (running != null) {
-                        running.activate(null, true);
-                    }
                     service.connectSerial(serial);
                 });
             }

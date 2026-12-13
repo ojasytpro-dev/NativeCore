@@ -59,7 +59,7 @@ public final class StatusBarStrip extends JPanel {
         cursor.addActionListener(event -> onGoToLine.run());
         indent.setToolTipText("Toggle 2 or 4 space indentation");
         indent.addActionListener(event -> onToggleIndent.run());
-        device.setToolTipText("Show or hide Running Devices");
+        device.setToolTipText("Show or hide Device Preview");
         device.addActionListener(event -> onDeviceToggle.run());
     }
 
@@ -71,7 +71,7 @@ public final class StatusBarStrip extends JPanel {
     public void setDeviceStatus(String status) {
         String value = status == null || status.isBlank() ? "No device" : status;
         device.setText(value.length() > 28 ? value.substring(0, 27) + "…" : value);
-        device.setToolTipText(value + " · Toggle Running Devices");
+        device.setToolTipText(value + " · Toggle Device Preview");
     }
     public void setPosition(int line, int col) { cursor.setText("Ln " + line + ", Col " + col); }
     public void setIndent(int spaces) { indent.setText(spaces + " spaces"); }

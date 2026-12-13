@@ -1,8 +1,8 @@
 # NativeCore
 
-NativeCore v3.0.3 is a Windows x64 IDE for React Native and Expo built on the open-source IntelliJ Platform. [Download v3.0.3](https://github.com/ojasytpro-dev/NativeCore/releases/tag/v3.0.3).
+NativeCore v3.0.4 is a Windows x64 IDE for React Native and Expo built on the open-source IntelliJ Platform. [Download v3.0.4](https://github.com/ojasytpro-dev/NativeCore/releases/tag/v3.0.4).
 
-The Windows distribution includes the Java runtime, Rust engine, and native video libraries. React Native development requires Node.js and project dependencies. Android builds also require the Android SDK and a JDK compatible with the project's Gradle configuration.
+The Windows installer includes the Java runtime, Node.js with npm, the Rust and C++ engines, and native video libraries. After installing with PATH integration, open a new terminal and run `nativecore .` or `nativecore src/App.tsx`. Install your project's dependencies before development. Android builds also require the Android SDK and a JDK compatible with the project's Gradle configuration.
 
 ## React Native workspace
 
@@ -13,5 +13,7 @@ The Windows distribution includes the Java runtime, Rust engine, and native vide
 - **Running Devices** discovers SDK AVDs and ADB devices. The embedded viewport supports touch and keyboard input, Android navigation controls, screenshots, and device rotation. Emulators use authenticated EmulatorController streaming when available. Other Android devices use scrcpy over ADB.
 
 ## Build and contribute
+
+TypeScript and JavaScript IntelliSense requires Node.js 20 or later. NativeCore uses the workspace's TypeScript version when available and ships a fallback compiler. Install the project's dependencies for React Native and Expo package types. The editor provides completions with auto-imports, hover, parameter info (`Ctrl+P`), go to definition, and diagnostics in `.ts`, `.tsx`, `.js`, and `.jsx`. JavaScript files outside a configured project use inferred projects with JavaScript checking enabled.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for source layout, Windows build steps, and verification. Report issues in the [NativeCore repository](https://github.com/ojasytpro-dev/NativeCore/issues).

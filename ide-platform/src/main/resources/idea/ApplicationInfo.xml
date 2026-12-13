@@ -2,9 +2,10 @@
     <version major="__MAJOR__" minor="__MINOR__" micro="__PATCH__" full="{0}.{1}.{2}"/>
     <company name="NativeCore" url="https://github.com/ojasytpro-dev/NativeCore"/>
     <build number="IC-__BUILD__" date="__BUILD_DATE__" majorReleaseDate="20250731"/>
-    <logo url="/nativecore.png"/>
-    <icon svg="/nativecore.svg" svg-small="/nativecore.svg"/>
-    <icon-eap svg="/nativecore.svg" svg-small="/nativecore.svg"/>
+    <logo url="/splash.png" progressColor="f4f4f5" progressTailColor="3f3f46"
+          progressHeight="2" progressY="384" progressSlide="true"/>
+    <icon svg="/icon.svg" svg-small="/icon.svg" size128="/icon_128.png" size32="/icon_32.png" size16="/icon_16.png"/>
+    <icon-eap svg="/icon.svg" svg-small="/icon.svg" size128="/icon_128.png" size32="/icon_32.png" size16="/icon_16.png"/>
     <names product="NativeCore" fullname="NativeCore" script="nativecore" motto="React Native &amp; Expo Studio"/>
     <essential-plugin>com.intellij.modules.json</essential-plugin>
     <essential-plugin>dev.nativecore.ide</essential-plugin>

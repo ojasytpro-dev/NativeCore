@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 /**
  * Clean JetBrains-style React Native Scripts & Dependencies panel backed by workspace package.json.
  */
-public final class ReactNativePanel extends IslandCard {
+public final class ReactNativePanel extends JPanel {
     public interface Controller {
         void loadProjectInfo(Consumer<RnProjectInfo> onLoaded, Consumer<String> onError);
         void runAction(String actionId, String value);
@@ -58,7 +58,7 @@ public final class ReactNativePanel extends IslandCard {
         filterField.putClientProperty("JTextField.placeholderText", "Filter scripts and packages...");
         filterField.setFont(NativeCoreTheme.UI.deriveFont(12f));
         filterField.setBorder(new EmptyBorder(4, 10, 4, 10));
-        filterField.setBackground(NativeCoreTheme.CODE);
+        filterField.setBackground(UIManager.getColor("Editor.background"));
         filterField.setForeground(NativeCoreTheme.TEXT);
         filterField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { renderFiltered(); }
@@ -287,21 +287,34 @@ public final class ReactNativePanel extends IslandCard {
         return p;
     }
 
+    private static Color configColor(String key, Color fallback) {
+        Color color = UIManager.getColor(key);
+        return color == null ? fallback : color;
+    }
+
     private static JButton linkButton(String label, Runnable action) {
-        final boolean[] hover = {false};
-        JButton b = new JButton(label);
+        JButton b = new JButton(label) {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                boolean hover = getModel().isRollover() || getModel().isPressed();
+                g.setColor(configColor(hover ? "Tree.hoverBackground" : "NativeCore.Config.background", getBackground()));
+                g.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+                g.setColor(configColor(hasFocus() ? "Component.focusColor" : "NativeCore.Config.borderColor", NativeCoreTheme.HAIRLINE));
+                g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
+                g.dispose();
+                super.paintComponent(graphics);
+            }
+        };
         b.setFont(NativeCoreTheme.UI.deriveFont(11f));
-        b.setForeground(NativeCoreTheme.MUTED);
+        b.setForeground(configColor("NativeCore.Config.foreground", NativeCoreTheme.TEXT));
         b.setOpaque(false);
         b.setContentAreaFilled(false);
         b.setBorderPainted(false);
         b.setFocusPainted(false);
-        b.setBorder(new EmptyBorder(2, 6, 2, 6));
+        b.setRolloverEnabled(true);
+        b.setBorder(new EmptyBorder(4, 8, 4, 8));
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) { hover[0] = true; b.setForeground(NativeCoreTheme.TEXT); }
-            @Override public void mouseExited(MouseEvent e) { hover[0] = false; b.setForeground(NativeCoreTheme.MUTED); }
-        });
         b.addActionListener(e -> action.run());
         return b;
     }
@@ -309,7 +322,7 @@ public final class ReactNativePanel extends IslandCard {
     private static JComponent divider() {
         JPanel p = new JPanel();
         p.setOpaque(true);
-        p.setBackground(NativeCoreTheme.HAIRLINE);
+        p.setBackground(UIManager.getColor("Separator.foreground"));
         p.setPreferredSize(new Dimension(1, 1));
         p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
         return p;

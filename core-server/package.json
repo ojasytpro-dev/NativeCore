@@ -1,0 +1,8 @@
+{
+  "name": "nativecore-language-tools",
+  "private": true,
+  "dependencies": {
+    "@vtsls/language-server": "0.3.0",
+    "typescript": "5.9.3"
+  }
+}

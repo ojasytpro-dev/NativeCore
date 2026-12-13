@@ -62,13 +62,17 @@ public final class LaunchpadTabs {
             super(new BorderLayout(0, JBUI.scale(12)));
             setBorder(JBUI.Borders.empty(18));
             search.getTextEditor().getAccessibleContext().setAccessibleName("Filter recent projects");
-            var controls = new JPanel(new BorderLayout(JBUI.scale(12), 0));
-            var actions = new JPanel(new FlowLayout(FlowLayout.TRAILING, JBUI.scale(6), 0));
-            actions.add(button("New Project", "WelcomeScreen.CreateNewProject"));
-            actions.add(button("Open", "WelcomeScreen.OpenProject"));
-            actions.add(button("Get from VCS", "Vcs.VcsClone"));
-            controls.add(search, BorderLayout.CENTER);
-            controls.add(actions, BorderLayout.EAST);
+            var controls = new JPanel(new BorderLayout(0, JBUI.scale(12)));
+            var actions = new JPanel(new FlowLayout(FlowLayout.LEADING, JBUI.scale(6), 0));
+            actions.add(button("New React Native Project", "WelcomeScreen.CreateNewProject"));
+            actions.add(button("Open Project", "WelcomeScreen.OpenProject", "OpenFile"));
+            actions.add(button("Clone Repository", "Vcs.VcsClone", "WelcomeScreen.GetFromVcs"));
+            controls.add(search, BorderLayout.SOUTH);
+            var heading = new JLabel("NativeCore", com.intellij.openapi.util.IconLoader.getIcon(
+                    "/icons/nativecoreRun.svg", LaunchpadTabs.class), SwingConstants.LEADING);
+            heading.setFont(heading.getFont().deriveFont(Font.BOLD, (float) JBUI.scale(22)));
+            controls.add(heading, BorderLayout.NORTH);
+            controls.add(actions, BorderLayout.CENTER);
             add(controls, BorderLayout.NORTH);
 
             list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);

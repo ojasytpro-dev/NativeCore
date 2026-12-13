@@ -7,7 +7,7 @@ Name "NativeCore ${VERSION}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\NativeCore\${VERSION}"
 RequestExecutionLevel user
-SetCompressor zlib
+SetCompressor /SOLID lzma
 ShowInstDetails show
 ShowUninstDetails show
 VIProductVersion "${VERSION}.0"

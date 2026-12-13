@@ -36,6 +36,10 @@ public final class NativeCoreCheckStarter implements ApplicationStarter {
                 }
             }
             var actions = ActionManager.getInstance();
+            for (String id : List.of("NativeCore.Recovery", "NativeCore.ClearCache", "NativeCore.GradleClean",
+                    "NativeCore.ReinstallDebug", "NativeCore.ConvertSvg", "NativeCore.DeepLink", "NativeCore.DevMenu", "NativeCore.Reload")) {
+                if (actions.getAction(id) == null) throw new IllegalStateException("Missing action " + id);
+            }
             var newProject = actions.getAction("WelcomeScreen.CreateNewProject");
             var welcome = (ActionGroup) actions.getAction("WelcomeScreen.DefaultNewProjectActionGroup");
             if (!(newProject instanceof NewReactNativeProjectAction)

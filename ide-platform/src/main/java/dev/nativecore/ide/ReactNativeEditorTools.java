@@ -35,7 +35,7 @@ public final class ReactNativeEditorTools implements EditorFactoryListener {
 
     @Override public void editorCreated(@NotNull EditorFactoryEvent event) {
         var editor = event.getEditor();
-        javax.swing.SwingUtilities.invokeLater(() -> attach(editor));
+        com.intellij.openapi.application.ApplicationManager.getApplication().invokeLater(() -> attach(editor));
     }
 
     private static void attach(Editor editor) {
@@ -45,7 +45,7 @@ public final class ReactNativeEditorTools implements EditorFactoryListener {
         var file = FileDocumentManager.getInstance().getFile(editor.getDocument());
         if (file == null || !file.getName().matches("(?i).+\\.(tsx?|jsx?)") ||
                 !com.intellij.openapi.roots.ProjectFileIndex.getInstance(project).isInContent(file)) return;
-        var swatches = new Swatches(editor);
+        var swatches = new Swatches(editor, file);
         editor.putUserData(SWATCHES, swatches);
         editor.getDocument().addDocumentListener(swatches);
         swatches.refresh();
@@ -81,6 +81,7 @@ public final class ReactNativeEditorTools implements EditorFactoryListener {
         var swatches = editor.getUserData(SWATCHES);
         if (swatches != null) {
             swatches.timer.stop();
+            if (swatches.assets != null) swatches.assets.clear();
             editor.getDocument().removeDocumentListener(swatches);
             editor.putUserData(SWATCHES, null);
         }
@@ -91,14 +92,20 @@ public final class ReactNativeEditorTools implements EditorFactoryListener {
         private final List<Inlay<?>> inlays = new ArrayList<>();
         private final Timer timer = new Timer(180, event -> refresh());
 
-        Swatches(Editor editor) {
+        private final AssetPreviews assets;
+
+        Swatches(Editor editor, com.intellij.openapi.vfs.VirtualFile file) {
             this.editor = editor;
+            String root = editor.getProject().getBasePath();
+            assets = root != null && file.isInLocalFileSystem() && file.getName().matches("(?i).+\\.[tj]sx")
+                ? new AssetPreviews(editor, file.toNioPath(), java.nio.file.Path.of(root)) : null;
             timer.setRepeats(false);
         }
         @Override public void documentChanged(@NotNull DocumentEvent event) { timer.restart(); }
 
         void refresh() {
             if (editor.isDisposed()) return;
+            if (assets != null) assets.refresh();
             inlays.forEach(Inlay::dispose);
             inlays.clear();
             var document = editor.getDocument();

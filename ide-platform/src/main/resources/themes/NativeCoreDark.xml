@@ -1,0 +1,80 @@
+<scheme name="NativeCore Dark" version="142" parent_scheme="Darcula">
+  <colors>
+    <option name="GUTTER_BACKGROUND" value="181A21"/>
+    <option name="TEARLINE_COLOR" value="252A36"/>
+    <option name="SELECTED_TEARLINE_COLOR" value="252A36"/>
+    <option name="CARET_ROW_COLOR" value="222631"/>
+    <option name="CARET_COLOR" value="C8D3F5"/>
+    <option name="RIGHT_MARGIN_COLOR" value="252A36"/>
+    <option name="INDENT_GUIDE" value="292C37"/>
+    <option name="SELECTION_BACKGROUND" value="283044"/>
+    <option name="LINE_NUMBERS_COLOR" value="4E566E"/>
+    <option name="LINE_NUMBER_ON_CARET_ROW_COLOR" value="9AA5CE"/>
+    <option name="SELECTED_INDENT_GUIDE" value="394869"/>
+    <option name="MATCHED_BRACES_INDENT_GUIDE_COLOR" value="394869"/>
+  </colors>
+  <attributes>
+    <option name="TEXT">
+      <value>
+        <option name="FOREGROUND" value="C8D3F5"/>
+        <option name="BACKGROUND" value="1B1E26"/>
+      </value>
+    </option>
+    <option name="DEFAULT_KEYWORD"><value><option name="FOREGROUND" value="C099FF"/></value></option>
+    <option name="JS.KEYWORD"><value><option name="FOREGROUND" value="C099FF"/></value></option>
+    <option name="DEFAULT_TAG"><value><option name="FOREGROUND" value="636DA6"/></value></option>
+    <option name="DEFAULT_METADATA"><value><option name="FOREGROUND" value="C8D3F5"/></value></option>
+    <option name="DEFAULT_CLASS_NAME"><value><option name="FOREGROUND" value="82AAFF"/></value></option>
+    <option name="DEFAULT_PREDEFINED_SYMBOL"><value><option name="FOREGROUND" value="82AAFF"/></value></option>
+    <option name="HTML_TAG_NAME"><value><option name="FOREGROUND" value="82AAFF"/></value></option>
+    <option name="XML_TAG_NAME"><value><option name="FOREGROUND" value="82AAFF"/></value></option>
+    <option name="DEFAULT_ATTRIBUTE"><value><option name="FOREGROUND" value="86E1FC"/></value></option>
+    <option name="DEFAULT_INSTANCE_FIELD"><value><option name="FOREGROUND" value="86E1FC"/></value></option>
+    <option name="DEFAULT_STATIC_FIELD"><value><option name="FOREGROUND" value="86E1FC"/></value></option>
+    <option name="JS.INSTANCE_MEMBER_VARIABLE"><value><option name="FOREGROUND" value="86E1FC"/></value></option>
+    <option name="JS.OBJECT_LITERAL_PROPERTY"><value><option name="FOREGROUND" value="86E1FC"/></value></option>
+    <option name="HTML_ATTRIBUTE_NAME"><value><option name="FOREGROUND" value="86E1FC"/></value></option>
+    <option name="XML_ATTRIBUTE_NAME"><value><option name="FOREGROUND" value="86E1FC"/></value></option>
+    <option name="DEFAULT_STRING"><value><option name="FOREGROUND" value="C3E88D"/></value></option>
+    <option name="JS.STRING"><value><option name="FOREGROUND" value="C3E88D"/></value></option>
+    <option name="HTML_ATTRIBUTE_VALUE"><value><option name="FOREGROUND" value="C3E88D"/></value></option>
+    <option name="XML_ATTRIBUTE_VALUE"><value><option name="FOREGROUND" value="C3E88D"/></value></option>
+    <option name="DEFAULT_FUNCTION_DECLARATION"><value><option name="FOREGROUND" value="FFC777"/></value></option>
+    <option name="DEFAULT_FUNCTION_CALL"><value><option name="FOREGROUND" value="FFC777"/></value></option>
+    <option name="JS.FUNCTION_DECLARATION"><value><option name="FOREGROUND" value="FFC777"/></value></option>
+    <option name="DEFAULT_IDENTIFIER"><value><option name="FOREGROUND" value="C8D3F5"/></value></option>
+    <option name="DEFAULT_LOCAL_VARIABLE"><value><option name="FOREGROUND" value="C8D3F5"/></value></option>
+    <option name="DEFAULT_PARAMETER"><value><option name="FOREGROUND" value="C8D3F5"/></value></option>
+    <option name="DEFAULT_GLOBAL_VARIABLE"><value><option name="FOREGROUND" value="C8D3F5"/></value></option>
+    <option name="JS.LOCAL_VARIABLE"><value><option name="FOREGROUND" value="C8D3F5"/></value></option>
+    <option name="JS.GLOBAL_VARIABLE"><value><option name="FOREGROUND" value="C8D3F5"/></value></option>
+    <option name="DEFAULT_LINE_COMMENT">
+      <value>
+        <option name="FOREGROUND" value="545C7E"/>
+        <option name="FONT_TYPE" value="2"/>
+      </value>
+    </option>
+    <option name="DEFAULT_BLOCK_COMMENT">
+      <value>
+        <option name="FOREGROUND" value="545C7E"/>
+        <option name="FONT_TYPE" value="2"/>
+      </value>
+    </option>
+    <option name="DEFAULT_DOT"><value><option name="FOREGROUND" value="636DA6"/></value></option>
+    <option name="DEFAULT_COMMA"><value><option name="FOREGROUND" value="636DA6"/></value></option>
+    <option name="DEFAULT_SEMICOLON"><value><option name="FOREGROUND" value="636DA6"/></value></option>
+    <option name="DEFAULT_BRACES"><value><option name="FOREGROUND" value="636DA6"/></value></option>
+    <option name="DEFAULT_BRACKETS"><value><option name="FOREGROUND" value="636DA6"/></value></option>
+    <option name="DEFAULT_PARENTHS"><value><option name="FOREGROUND" value="636DA6"/></value></option>
+    <option name="DEFAULT_OPERATION_SIGN"><value><option name="FOREGROUND" value="636DA6"/></value></option>
+    <option name="DEFAULT_DOC_COMMENT">
+      <value>
+        <option name="FOREGROUND" value="545C7E"/>
+        <option name="FONT_TYPE" value="2"/>
+      </value>
+    </option>
+    <option name="MATCHED_BRACE_ATTRIBUTES"><value><option name="BACKGROUND" value="313C56"/></value></option>
+    <option name="IDENTIFIER_UNDER_CARET_ATTRIBUTES"><value><option name="BACKGROUND" value="283043"/></value></option>
+    <option name="WRITE_IDENTIFIER_UNDER_CARET_ATTRIBUTES"><value><option name="BACKGROUND" value="283043"/></value></option>
+  </attributes>
+</scheme>

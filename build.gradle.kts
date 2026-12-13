@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.nativecore"
-version = providers.gradleProperty("nativecore.version").getOrElse("3.0.3")
+version = providers.gradleProperty("nativecore.version").getOrElse("3.0.4")
 
 java {
     sourceCompatibility = JavaVersion.VERSION_21
@@ -60,6 +60,7 @@ tasks.register<Exec>("buildRustEngine") {
     inputs.dir("core-server/src")
     inputs.files("core-server/Cargo.toml", "core-server/Cargo.lock")
     outputs.file("core-server/target/release/" + if (System.getProperty("os.name").startsWith("Windows")) "core-server.exe" else "core-server")
+    outputs.file("core-server/target/release/" + if (System.getProperty("os.name").startsWith("Windows")) "nativecore-launcher.exe" else "nativecore-launcher")
 }
 
 tasks.register("run") {

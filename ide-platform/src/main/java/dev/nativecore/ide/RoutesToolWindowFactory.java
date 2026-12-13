@@ -77,12 +77,11 @@ public final class RoutesToolWindowFactory implements ToolWindowFactory, DumbAwa
             public void customizeCellRenderer(@NotNull JTree owner, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
                 Object item = ((DefaultMutableTreeNode) value).getUserObject();
                 if (item instanceof BackendBridge.RouteNode route) {
-                    String iconPath = switch (route.kind()) {
-                        case "group" -> "/icons/folder.svg";
-                        case "layout" -> "/icons/settings.svg";
-                        default -> "/icons/route-screen.svg";
-                    };
-                    setIcon(IconLoader.getIcon(iconPath, RoutesToolWindowFactory.class));
+                    setIcon(switch (route.kind()) {
+                        case "group" -> com.intellij.icons.AllIcons.Nodes.Folder;
+                        case "layout" -> IconLoader.getIcon("/icons/settings.svg", RoutesToolWindowFactory.class);
+                        default -> IconLoader.getIcon("/icons/route-screen.svg", RoutesToolWindowFactory.class);
+                    });
                     append(route.name(), SimpleTextAttributes.REGULAR_ATTRIBUTES);
                     if (!route.path().isBlank() && !"group".equals(route.kind())) {
                         append("  " + route.path(), SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES);

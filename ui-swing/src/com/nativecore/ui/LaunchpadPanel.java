@@ -92,7 +92,7 @@ public final class LaunchpadPanel extends JPanel {
         sidebar.add(links);
         JPanel footer = new JPanel(new GridLayout(2, 1, 0, 8));
         footer.setOpaque(false);
-        footer.add(label("v0.3.0", 11, false, NativeCoreTheme.MUTED));
+        footer.add(label("v3.0.4", 11, false, NativeCoreTheme.MUTED));
         footer.add(label("Ctrl+,  Settings", 11, false, NativeCoreTheme.DIM));
         sidebar.add(footer, BorderLayout.SOUTH);
         add(sidebar, BorderLayout.WEST);

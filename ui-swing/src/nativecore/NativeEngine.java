@@ -164,6 +164,8 @@ final class NativeEngine {
     private void pollFrame() {
         for (String line : nDrainLogs()) SwingUtilities.invokeLater(() -> logReceiver.accept(line));
         if (!running) return;
+        // A frame is published together with its status. Never attach an earlier idle status to a new frame.
+        long metadata = nFrameInfo();
         String status = nStatus();
         if (!status.equals(lastStatus)) {
             lastStatus = status;
@@ -175,7 +177,6 @@ final class NativeEngine {
             SwingUtilities.invokeLater(() -> statusReceiver.accept(status));
         }
         boolean redraw = repaintRequested.getAndSet(false);
-        long metadata = nFrameInfo();
         long sequence = metadata >>> 32;
         int width = (int) ((metadata >>> 16) & 0xffff), height = (int) (metadata & 0xffff);
         if (metadata == 0 || width < 1 || height < 1 ||

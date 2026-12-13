@@ -4,10 +4,18 @@ cd /d "%~dp0"
 
 title NativeCore Launcher
 
-if exist "%~dp0nativecore-engine\build\build.ninja" (
+rem A staged IDE is self-contained. Keep explicit Gradle arguments on the build path.
+set "stage="
+if "%~1"=="" if exist "build\nativecore-platform.path" set /p "stage="<"build\nativecore-platform.path"
+if defined stage if exist "%stage%\bin\nativecore-launcher.exe" (
+    start "" /D "%stage%" "%stage%\bin\nativecore-launcher.exe"
+    exit /b
+)
+
+if not exist "nativecore-engine\build\libnativecore_engine.dll" if exist "%~dp0nativecore-engine\build\build.ninja" (
     where cmake >nul 2>nul
     if not errorlevel 1 (
-        cmake --build "%~dp0nativecore-engine\build" >nul
+        cmake --build "%~dp0nativecore-engine\build"
         if errorlevel 1 (
             echo Failed to build nativecore-engine.
             pause

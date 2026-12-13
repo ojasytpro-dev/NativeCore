@@ -32,7 +32,7 @@ public final class NativeCoreProjectService implements Disposable {
     private final Project project;
     private final AtomicBoolean disposed = new AtomicBoolean();
     private final AtomicBoolean refreshInFlight = new AtomicBoolean();
-    private final CompletableFuture<BackendBridge> engine;
+    private volatile CompletableFuture<BackendBridge> engine;
     private ConsoleIsland console;
     private DeviceStageIsland devices;
     private DeviceManagerPanel deviceManager;
@@ -44,21 +44,49 @@ public final class NativeCoreProjectService implements Disposable {
     private volatile java.util.List<String> cachedAvds = java.util.List.of();
     private final javax.swing.Timer inspectTimer;
     private long inspectedRevision;
+    private final javax.swing.Timer metroTimer = new javax.swing.Timer(3000, event -> checkMetro());
+    private volatile BackendBridge.MetroStatus metro;
+    private boolean checkingMetro;
+    private String previewSerial = "";
+    private int connection;
+    private boolean prepared;
+    private boolean bridged;
+
+    BackendBridge.MetroStatus metroStatus() { return metro; }
+
+    private void checkMetro() {
+        if (checkingMetro || disposed.get()) return;
+        checkingMetro = true;
+        engine().thenCompose(BackendBridge::metroStatus).whenComplete((status, failure) -> ui(() -> {
+            checkingMetro = false;
+            metro = status;
+            notifyStatusBar();
+            if (status == null || previewSerial.isEmpty() || !previewSerial.equals(serial())) return;
+            if (!status.running()) prepared = false;
+            if (status.running() ? prepared : bridged) return;
+            bridged = true;
+            prepared = status.running();
+            String target = previewSerial;
+            run(bridge -> bridge.preparePreview(target, status.running()));
+        }));
+    }
+
+    void disconnectPreview() {
+        connection++;
+        previewSerial = "";
+        run(BackendBridge::stopStream);
+    }
 
     public NativeCoreProjectService(Project project) {
         this.project = project;
         inspectTimer = new javax.swing.Timer(250, event -> updateInspectedDocument());
         inspectTimer.setRepeats(false);
-        EditorFactory.getInstance().getEventMulticaster().addDocumentListener(new DocumentListener() {
-            @Override public void documentChanged(DocumentEvent event) {
-                if (devices == null || !devices.isInspectorVisible()) return;
-                var editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
-                if (editor != null && editor.getDocument() == event.getDocument()) inspectTimer.restart();
-            }
-        }, this);
-        project.getMessageBus().connect(this).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, new FileEditorManagerListener() {
-            @Override public void selectionChanged(FileEditorManagerEvent event) { ui(() -> inspectTimer.restart()); }
-        });
+    }
+
+    // Toolbar text and status widgets must not start the process or load JNI.
+    synchronized CompletableFuture<BackendBridge> engine() {
+        if (disposed.get()) return CompletableFuture.failedFuture(new java.util.concurrent.CancellationException());
+        if (engine != null) return engine;
         engine = CompletableFuture.supplyAsync(() -> {
             NativeCorePaths.configure();
             BackendBridge bridge = null;
@@ -83,6 +111,7 @@ public final class NativeCoreProjectService implements Disposable {
                 ready.onVideoStatus(status -> ui(() -> {
                     String value = status == null ? "" : status.toLowerCase(Locale.ROOT);
                     if (devices != null && (value.contains("error") || value.contains("failed") || value.contains("disconnected"))) {
+                        previewSerial = "";
                         devices.setStatus(DeviceStageIsland.StageState.OFFLINE, "Disconnected");
                     }
                     notifyStatusBar();
@@ -97,12 +126,19 @@ public final class NativeCoreProjectService implements Disposable {
                 throw new java.util.concurrent.CompletionException(failure);
             }
         });
-        engine.whenComplete((bridge, failure) -> { if (disposed.get() && bridge != null) bridge.closeAsync(); });
+        engine.whenComplete((bridge, failure) -> ui(() -> {
+            notifyStatusBar();
+            if (bridge != null && ReactNativeWorkspace.of(project).isMobile()) {
+                metroTimer.start();
+                checkMetro();
+            }
+        }));
+        return engine;
     }
 
     public static NativeCoreProjectService get(Project project) { return project.getService(NativeCoreProjectService.class); }
-    CompletableFuture<BackendBridge> engine() { return engine; }
-    BackendBridge bridgeNow() { return engine.getNow(null); }
+    boolean engineStarted() { return engine != null; }
+    BackendBridge bridgeNow() { return engine == null ? null : engine.getNow(null); }
     String serial() { return devices == null || devices.selectedDeviceId() == null ? "" : devices.selectedDeviceId(); }
 
     String requireDevice() {
@@ -110,8 +146,22 @@ public final class NativeCoreProjectService implements Disposable {
         if (!id.isBlank()) return id;
         var window = ToolWindowManager.getInstance(project).getToolWindow("Running Devices");
         if (window != null) window.activate(null);
-        error("Select an online Android device in Running Devices.");
+        error("Select an online Android device in Device Preview.");
         return null;
+    }
+
+    void deviceAction(String action) {
+        String target = requireDevice();
+        if (target != null) run(bridge -> bridge.action(action, target));
+    }
+
+    void openDeepLink() {
+        String target = requireDevice();
+        if (target == null) return;
+        var uri = com.intellij.openapi.ui.Messages.showInputDialog(project,
+            "Enter the app link or custom-scheme URL.", "Open Android Deep Link",
+            com.intellij.openapi.ui.Messages.getQuestionIcon());
+        if (uri != null && !uri.isBlank()) run(bridge -> bridge.action("deep_link", target, uri.trim()));
     }
 
     void runAndroid() {
@@ -139,7 +189,9 @@ public final class NativeCoreProjectService implements Disposable {
 
     void showConsole() {
         var window = ToolWindowManager.getInstance(project).getToolWindow("NativeCore Console");
-        if (window != null) window.show();
+        if (window != null) window.show(() -> {
+            if (console != null) console.selectTab(ConsoleIsland.Tab.METRO);
+        });
     }
 
     void toggleInspector() {
@@ -169,7 +221,7 @@ public final class NativeCoreProjectService implements Disposable {
     }
 
     void run(Function<BackendBridge, CompletableFuture<?>> action) {
-        engine.thenCompose(bridge -> action.apply(bridge).thenApply(ignored -> (Void) null))
+        engine().thenCompose(bridge -> action.apply(bridge).thenApply(ignored -> (Void) null))
             .exceptionally(error -> { error(error); return null; });
     }
 
@@ -177,14 +229,14 @@ public final class NativeCoreProjectService implements Disposable {
 
     void attachDeviceManager(DeviceManagerPanel panel) {
         deviceManager = panel;
-        engine.thenAccept(ignored -> ui(() -> {
+        engine().thenAccept(ignored -> ui(() -> {
             if (deviceManager != null) deviceManager.refresh();
         }));
     }
 
     void attachReactNative(ReactNativePanel panel) {
         reactNative = panel;
-        engine.thenAccept(ignored -> ui(() -> {
+        engine().thenAccept(ignored -> ui(() -> {
             if (reactNative != null) reactNative.refresh();
         }));
     }
@@ -195,7 +247,7 @@ public final class NativeCoreProjectService implements Disposable {
 
     void refreshReactNative() {
         if (reactNative != null) {
-            engine.thenAccept(ignored -> ui(() -> { if (reactNative != null) reactNative.refresh(); }));
+            engine().thenAccept(ignored -> ui(() -> { if (reactNative != null) reactNative.refresh(); }));
         }
         ui(refreshRoutesHook);
     }
@@ -206,7 +258,21 @@ public final class NativeCoreProjectService implements Disposable {
         }
     }
 
+    private void installInspectorListeners() {
+        EditorFactory.getInstance().getEventMulticaster().addDocumentListener(new DocumentListener() {
+            @Override public void documentChanged(DocumentEvent event) {
+                if (devices == null || !devices.isInspectorVisible()) return;
+                var editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
+                if (editor != null && editor.getDocument() == event.getDocument()) inspectTimer.restart();
+            }
+        }, this);
+        project.getMessageBus().connect(this).subscribe(FileEditorManagerListener.FILE_EDITOR_MANAGER, new FileEditorManagerListener() {
+            @Override public void selectionChanged(FileEditorManagerEvent event) { ui(() -> inspectTimer.restart()); }
+        });
+    }
+
     void attachDevices(DeviceStageIsland panel) {
+        if (devices == null) installInspectorListeners();
         devices = panel;
         panel.setOnInspectorVisibilityChanged(open -> {
             if (open) inspectTimer.restart();
@@ -215,7 +281,7 @@ public final class NativeCoreProjectService implements Disposable {
                 inspectedRevision++;
             }
         });
-        engine.thenAccept(bridge -> ui(() -> {
+        engine().thenAccept(bridge -> ui(() -> {
             panel.setAttachSurfaceHook(bridge::attachCanvas);
             panel.setDetachSurfaceHook(bridge::detachCanvas);
             panel.setSurfaceRepaintHook(bridge::requestCanvasRepaint);
@@ -253,9 +319,9 @@ public final class NativeCoreProjectService implements Disposable {
     void refreshDevices() {
         if (!refreshInFlight.compareAndSet(false, true)) return;
         if (deviceManager != null) {
-            engine.thenAccept(ignored -> ui(() -> { if (deviceManager != null) deviceManager.refresh(); }));
+            engine().thenAccept(ignored -> ui(() -> { if (deviceManager != null) deviceManager.refresh(); }));
         }
-        engine.thenAccept(bridge -> {
+        engine().thenAccept(bridge -> {
             CompletableFuture<Void> f1 = bridge.sdkStatus().thenAccept(sdk -> ui(() -> {
                 if (devices != null) devices.setSdkStatus(sdk);
             })).exceptionally(error -> null);
@@ -337,14 +403,18 @@ public final class NativeCoreProjectService implements Disposable {
             return;
         }
         var window = ToolWindowManager.getInstance(project).getToolWindow("Running Devices");
-        if (window != null) window.activate(null, true);
-        if (devices == null) return;
-        engine.thenAccept(bridge -> bridge.devices().thenAccept(found -> ui(() -> {
-            if (devices == null) return;
+        if (window == null) return;
+        int request = ++connection;
+        window.activate(() -> run(bridge -> bridge.devices().thenAccept(found -> ui(() -> {
+            if (devices == null || request != connection) return;
+            if (found.stream().noneMatch(device -> device.id().equals(id))) {
+                error("Android device " + id + " is offline.");
+                return;
+            }
             devices.setDevices(found);
             devices.selectDevice(id);
             connect();
-        })).exceptionally(error -> { error(error); return null; }));
+        }))), true);
     }
 
     void connect() {
@@ -360,17 +430,30 @@ public final class NativeCoreProjectService implements Disposable {
             return;
         }
         devices.setStatus(DeviceStageIsland.StageState.CONNECTING, "Connecting");
-        run(bridge -> bridge.startStream(id).whenComplete((ignored, failure) -> {
-            if (failure != null) ui(() -> devices.setStatus(DeviceStageIsland.StageState.OFFLINE, "Disconnected"));
-        }));
+        int request = ++connection;
+        previewSerial = "";
+        run(bridge -> bridge.startStream(id).whenComplete((ignored, failure) -> ui(() -> {
+            if (request != connection) return;
+            if (failure != null) {
+                devices.setStatus(DeviceStageIsland.StageState.OFFLINE, "Disconnected");
+                return;
+            }
+            if (id.startsWith("emulator-") && ReactNativeWorkspace.of(project).isMobile()
+                    && com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)) {
+                previewSerial = id;
+                prepared = bridged = false;
+                checkMetro();
+            }
+        })));
     }
 
-    @Override public void dispose() {
+    @Override public synchronized void dispose() {
         disposed.set(true);
         javax.swing.SwingUtilities.invokeLater(() -> {
             inspectTimer.stop();
+            metroTimer.stop();
             if (devices != null) devices.setWorkbenchActive(false);
         });
-        engine.thenAccept(BackendBridge::closeAsync);
+        if (engine != null) engine.thenAccept(BackendBridge::closeAsync);
     }
 }

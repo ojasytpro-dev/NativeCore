@@ -18,3 +18,5 @@ NativeCore includes the following open-source components. Their licenses also ac
 - The bundled OpenJDK runtime includes its own license and notices in the runtime legal directory.
 
 - Tailwind CSS Language Server, Tailwind Labs and contributors, MIT. The bundled license and third-party notices are included with the server. Source: https://github.com/tailwindlabs/tailwindcss-intellisense
+- TypeScript, Microsoft and contributors, Apache-2.0. The package includes its license and third-party notices. Source: https://github.com/microsoft/TypeScript
+- vtsls language server and language service, yioneko and contributors, MIT. Source: https://github.com/yioneko/vtsls

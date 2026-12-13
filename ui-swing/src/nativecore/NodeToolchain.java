@@ -24,6 +24,7 @@ public final class NodeToolchain {
         addDirectory(candidates, System.getenv("ProgramFiles"), "nodejs");
         addDirectory(candidates, System.getenv("ProgramFiles(x86)"), "nodejs");
         addDirectory(candidates, System.getenv("LOCALAPPDATA"), "Programs/nodejs");
+        addDirectory(candidates, System.getProperty("nativecore.home"), "node");
 
         for (String entry : candidates) {
             try {

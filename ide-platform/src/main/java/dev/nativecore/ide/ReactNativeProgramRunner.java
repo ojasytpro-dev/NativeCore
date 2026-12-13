@@ -12,7 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Executes React Native Run Configurations through NativeCore Console and Android Running Devices.
+ * Executes React Native Run Configurations through NativeCore Console and Android Device Preview.
  */
 public final class ReactNativeProgramRunner extends GenericProgramRunner<com.intellij.execution.configurations.RunnerSettings> {
     @Override

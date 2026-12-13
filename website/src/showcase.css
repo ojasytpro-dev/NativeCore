@@ -1,0 +1,329 @@
+.architecture-section {
+  border-top: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.architecture-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: clamp(36px, 5vw, 68px) var(--gutter) clamp(22px, 3vw, 38px);
+}
+
+.architecture-header h2 {
+  margin: 0;
+  font-size: clamp(1.8rem, 3.4vw, 3.15rem);
+  font-weight: 660;
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+.architecture-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--slate);
+}
+
+/* Asymmetric 40% Left / 60% Right Sticky Interactive Spotlight */
+.spotlight-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.4fr) minmax(0, 0.6fr);
+  gap: clamp(20px, 3vw, 44px);
+  align-items: start;
+  padding: clamp(24px, 3vw, 38px) var(--gutter) clamp(32px, 4vw, 52px);
+  border-top: 1px solid var(--hairline);
+}
+
+/* Left Column: Interactive Step Stack */
+.spotlight-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 44px;
+}
+
+.spotlight-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  text-align: left;
+  padding: 20px 18px 20px 26px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  opacity: 1;
+  transition: opacity 160ms ease-out;
+}
+
+.spotlight-step:hover {
+  background: var(--surface-hover, #f0f0ec);
+}
+
+.spotlight-step:focus-visible,
+.spotlight-pill-tab:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 2px;
+}
+
+.step-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.step-index {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--slate);
+  transition: color 200ms ease;
+}
+
+.spotlight-step.is-active .step-index {
+  color: var(--ink);
+}
+
+.step-head h3 {
+  margin: 0;
+  font-size: clamp(1.1rem, 1.75vw, 1.34rem);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+/* Swap content once; only its entrance is animated. */
+.step-expand[hidden] { display: none; }
+.step-expand { min-width: 0; }
+.spotlight-step.is-active .step-expand { animation: detail-enter 280ms var(--ease-apple) both; }
+@keyframes detail-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+.step-expand-inner {
+  overflow: hidden;
+}
+
+.step-expand-inner p,
+.spotlight-mobile-detail p {
+  margin: 8px 0 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  text-wrap: pretty;
+  color: var(--slate);
+}
+
+.step-expand-inner p code,
+.spotlight-mobile-detail p code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.step-spec {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  box-shadow: var(--highlight);
+}
+
+.step-spec code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* Mobile / Tablet Horizontal Pill Switcher (hidden on desktop) */
+.spotlight-mobile-tabs,
+.spotlight-mobile-detail {
+  display: none;
+}
+
+.spotlight-pill-tab {
+  padding: 7px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--slate);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: var(--hover);
+}
+
+.spotlight-pill-tab:hover {
+  background: var(--surface-hover, #f0f0ec);
+  color: var(--ink);
+}
+
+/* Right Column: Sticky Dark-Glass Macro Viewport */
+.spotlight-right {
+  position: sticky;
+  top: 100px;
+  min-width: 0;
+}
+
+.spotlight-bezel {
+  padding: 8px;
+  border-radius: 16px;
+}
+
+.spotlight-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1903 / 1018;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: #111114;
+}
+
+.spotlight-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform-origin: 50% 50%;
+  transform: scale(var(--cam-scale, 1)) translate(var(--cam-x, 0%), var(--cam-y, 0%));
+  transition: transform 500ms var(--ease-apple);
+  will-change: transform;
+}
+
+/* Floating Frosted-Glass HUD Caption */
+.spotlight-hud {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 28px);
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(9, 9, 11, 0.8);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+.hud-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #a1a1aa;
+}
+
+.spotlight-hud code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: #f4f4f5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Tablet & Mobile (<= 1024px): Pill Tabs Above + Viewport + Active Detail */
+@media (max-width: 1024px) {
+  .spotlight-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .spotlight-list {
+    display: none;
+  }
+
+  .spotlight-mobile-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .spotlight-right {
+    position: static;
+  }
+
+  .spotlight-bezel {
+    padding: 6px;
+  }
+
+  .spotlight-mobile-detail {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    margin-top: 16px;
+  }
+
+  .spotlight-mobile-detail h3 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+    text-wrap: balance;
+    color: var(--ink);
+  }
+}
+
+@media (max-width: 540px) {
+  .spotlight-mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .spotlight-pill-tab {
+    text-align: center;
+    padding: 7px 8px;
+  }
+
+  .spotlight-hud {
+    left: 10px;
+    bottom: 10px;
+    max-width: calc(100% - 20px);
+    padding: 5px 9px;
+  }
+
+  .spotlight-hud code {
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spotlight-step,
+  .step-rail,
+  .step-index,
+  .step-expand,
+  .spotlight-pill-tab,
+  .spotlight-image {
+    transition: none;
+  }
+}

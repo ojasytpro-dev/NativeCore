@@ -16,8 +16,8 @@ import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
+import java.awt.datatransfer.*;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
@@ -46,7 +46,7 @@ public final class DeviceStageIsland extends IslandCard {
     private final Runnable onReloadJs;
     private final Runnable onRotate;
     private final Runnable onDevMenu;
-    private final Consumer<Boolean> onToggleTheme;
+    private final Runnable onToggleTheme;
     private final Consumer<Integer> onKeyEvent;
     private final TouchHandler onTouch;
     private final Consumer<String> onTelemetry;
@@ -83,7 +83,8 @@ public final class DeviceStageIsland extends IslandCard {
     private boolean adbNotFound;
     private int scanAngle;
     private final Timer scanTimer;
-    private boolean darkAppearance = true;
+    private final JPanel quickActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+    private Path screenshotRoot;
     private String projectTitle = "NativeCore App";
     private String activeRoute = "/index";
     private boolean metroLive;
@@ -123,7 +124,7 @@ public final class DeviceStageIsland extends IslandCard {
         Runnable onReloadJs,
         Runnable onRotate,
         Runnable onDevMenu,
-        Consumer<Boolean> onToggleTheme,
+        Runnable onToggleTheme,
         Consumer<Integer> onKeyEvent,
         TouchHandler onTouch,
         Consumer<String> onTelemetry
@@ -228,11 +229,11 @@ public final class DeviceStageIsland extends IslandCard {
         hwButtons.add(overviewAction);
 
         inspectBtn = createInspectToggleButton();
-        JButton devMenuBtn = hwIcon("icons/dev-menu.svg", "Extended Controls & React Native Dev Menu", this::showRnDevMenuPopup);
+        JButton devMenuBtn = hwIcon("icons/dev-menu.svg", "Open Dev Menu", onDevMenu);
         hwButtons.add(devMenuBtn);
         JButton screenshotAction = hwIcon("icons/screenshot.svg", "Take Screenshot", this::saveScreenshot);
         hwButtons.add(screenshotAction);
-        JButton reloadAction = hwIcon("icons/refresh.svg", "Reload JS Bundle (R)", this::triggerReload);
+        JButton reloadAction = hwIcon("icons/refresh.svg", "Reload JS", this::triggerReload);
         hwButtons.add(reloadAction);
 
         JButton moreBtn = createMoreMenuButton();
@@ -248,10 +249,15 @@ public final class DeviceStageIsland extends IslandCard {
         toolbarLeft.add(homeAction);
         toolbarLeft.add(overviewAction);
         toolbarLeft.add(toolbarSeparator());
-        toolbarLeft.add(screenshotAction);
+        quickActions.setOpaque(false);
+        quickActions.add(devMenuBtn);
+        quickActions.add(reloadAction);
+        JButton theme = hwIcon("icons/appearance.svg", "Toggle Dark/Light Theme", onToggleTheme);
+        hwButtons.add(theme);
+        quickActions.add(theme);
+        quickActions.add(screenshotAction);
+        toolbarLeft.add(quickActions);
         toolbarLeft.add(inspectBtn);
-        toolbarLeft.add(devMenuBtn);
-        toolbarLeft.add(reloadAction);
         toolbarLeft.add(toolbarSeparator());
         toolbarLeft.add(refreshDevicesBtn);
         toolbarLeft.add(moreBtn);
@@ -544,6 +550,14 @@ public final class DeviceStageIsland extends IslandCard {
         repaint();
     }
 
+    public void configureProjectActions(Path root, Runnable openLink) {
+        screenshotRoot = root;
+        JButton link = hwIcon("icons/link.svg", "Launch Deep Link", openLink);
+        link.setEnabled(state == StageState.CONNECTED);
+        hwButtons.add(link);
+        quickActions.add(link, 3);
+    }
+
     private void showRnDevMenuPopup() {
         JPopupMenu menu = new JPopupMenu();
         JMenuItem reload = new JMenuItem("Reload JS Bundle (R)");
@@ -562,7 +576,7 @@ public final class DeviceStageIsland extends IslandCard {
         });
         menu.add(perf);
 
-        JMenuItem cache = new JMenuItem("Clear Metro Cache (expo start -c)");
+        JMenuItem cache = new JMenuItem("Restart Metro (Reset Cache)");
         cache.addActionListener(e -> onClearCache.run());
         menu.add(cache);
 
@@ -774,7 +788,7 @@ public final class DeviceStageIsland extends IslandCard {
     }
 
     private JButton hwIcon(String res, String tooltip, Runnable action) {
-        JButton b = NativeCoreTheme.iconButton(res, 14, tooltip, new Color(0, 0, 0, 0),
+        JButton b = NativeCoreTheme.iconButton(res, 16, tooltip, new Color(0, 0, 0, 0),
             NativeCoreTheme.ELEVATED_HOVER, Color.decode("#9DA0A8"), Color.WHITE, action);
         b.setPreferredSize(new Dimension(22, 22));
         return b;
@@ -836,11 +850,10 @@ public final class DeviceStageIsland extends IslandCard {
         dm.addActionListener(e -> onOpenDeviceManager.run());
         menu.add(dm);
         JMenuItem themeItem = new JMenuItem("Toggle Device Dark / Light Theme");
-        themeItem.addActionListener(e -> {
-            darkAppearance = !darkAppearance;
-            onToggleTheme.accept(darkAppearance);
-            canvas.repaint();
-        });
+        themeItem.addActionListener(e -> onToggleTheme.run());
+        JMenuItem controls = new JMenuItem("React Native controls…");
+        controls.addActionListener(e -> showRnDevMenuPopup());
+        menu.add(controls);
         menu.add(themeItem);
         JMenuItem scan = new JMenuItem("Refresh ADB & AVDs");
         scan.addActionListener(e -> onRefresh.run());
@@ -1055,18 +1068,56 @@ public final class DeviceStageIsland extends IslandCard {
             g.dispose();
             image = java.util.concurrent.CompletableFuture.completedFuture(capture);
         }
-        image.thenApplyAsync(capture -> {
+        Path root = screenshotRoot;
+        image.thenAcceptAsync(capture -> {
             if (capture == null) throw new IllegalStateException("No device frame available.");
             try {
-            Path dir = Path.of(System.getProperty("user.home"), "Pictures", "NativeCore");
-            Files.createDirectories(dir);
-            String stamp = DateTimeFormatter.ofPattern("HHmmss").format(LocalTime.now());
-            Path out = dir.resolve("nativecore-" + stamp + ".png");
-            ImageIO.write(capture, "png", out.toFile());
-                return out;
-            } catch (Exception ex) { throw new java.util.concurrent.CompletionException(ex); }
-        }).whenComplete((path, error) -> SwingUtilities.invokeLater(() -> Overlays.toast(owner,
-            error == null ? "Saved screenshot: " + path.getFileName() : "Screenshot failed: " + error.getMessage(), error != null)));
+                Path out = writeScreenshot(root, capture);
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new ClipboardImage(capture), null);
+                        Overlays.toast(owner, "Copied and saved " + out.getFileName(), false);
+                    } catch (IllegalStateException | SecurityException ex) {
+                        Overlays.toast(owner, "Saved " + out.getFileName() + " but the clipboard is unavailable.", true);
+                    }
+                });
+            } catch (IOException ex) { throw new java.util.concurrent.CompletionException(ex); }
+        }).exceptionally(error -> {
+            SwingUtilities.invokeLater(() -> Overlays.toast(owner, "Screenshot failed: " + error.getMessage(), true));
+            return null;
+        });
+    }
+
+    static Path writeScreenshot(Path root, BufferedImage image) throws IOException {
+        Path dir;
+        if (root == null) {
+            dir = Files.createDirectories(Path.of(System.getProperty("user.home"), "Pictures", "NativeCore"));
+        } else {
+            dir = root.toRealPath();
+            for (String part : List.of(".nativecore", "screenshots")) {
+                Path child = dir.resolve(part);
+                if (!Files.exists(child)) Files.createDirectory(child);
+                if (!child.toRealPath().equals(child)) throw new IOException("Screenshot directories cannot be links.");
+                dir = child;
+            }
+        }
+        Path out = Files.createTempFile(dir, "nativecore-", ".png");
+        try (var stream = Files.newOutputStream(out)) {
+            if (!ImageIO.write(image, "png", stream)) throw new IOException("PNG encoder unavailable.");
+        } catch (IOException ex) {
+            Files.deleteIfExists(out);
+            throw ex;
+        }
+        return out;
+    }
+
+    private record ClipboardImage(BufferedImage image) implements Transferable {
+        public DataFlavor[] getTransferDataFlavors() { return new DataFlavor[]{DataFlavor.imageFlavor}; }
+        public boolean isDataFlavorSupported(DataFlavor flavor) { return DataFlavor.imageFlavor.equals(flavor); }
+        public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
+            if (!isDataFlavorSupported(flavor)) throw new UnsupportedFlavorException(flavor);
+            return image;
+        }
     }
 
     private static String detectLanIp() {

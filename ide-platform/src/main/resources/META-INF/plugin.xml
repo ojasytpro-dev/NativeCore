@@ -4,21 +4,42 @@
     <vendor>NativeCore</vendor>
     <description>React Native and Expo Studio IDE powered by the NativeCore Rust engine and C++20 Android device engine.</description>
     <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.json</depends>
     <depends>org.jetbrains.plugins.textmate</depends>
     <depends>com.redhat.devtools.lsp4ij</depends>
+    <dependencies>
+        <module name="intellij.libraries.skiko"/>
+    </dependencies>
 
     <extensions defaultExtensionNs="com.intellij">
+        <editorTabTitleProvider implementation="dev.nativecore.ide.CompactTabTitle" order="last"/>
+        <!-- Preserve the saved look-and-feel ID when upgrading Obsidian to Dark. -->
+        <themeProvider id="dev.nativecore.obsidian" path="/NativeCoreDark.theme.json"/>
+        <themeProvider id="dev.nativecore.vesper" path="/NativeCoreVesper.theme.json"/>
+        <themeProvider id="dev.nativecore.oneDark" path="/NativeCoreOneDark.theme.json"/>
         <welcomeTabFactory id="NativeCoreProjects" implementation="dev.nativecore.ide.LaunchpadTabs$Projects" order="first"/>
         <welcomeTabFactory id="NativeCoreTooling" implementation="dev.nativecore.ide.LaunchpadTabs$Tooling" order="before PluginsWelcomeTab, after CustomizeWelcomeTab"/>
         <configurationType implementation="dev.nativecore.ide.ReactNativeConfigurationType"/>
         <programRunner implementation="dev.nativecore.ide.ReactNativeProgramRunner"/>
+        <localInspection language="JSON" shortName="NativeCorePreflight" displayName="React Native configuration"
+                         groupName="NativeCore" enabledByDefault="true" level="WARNING"
+                         implementationClass="dev.nativecore.ide.NativeModuleInspection"/>
         <codeInsight.lineMarkerProvider language="" implementationClass="dev.nativecore.ide.ReactNativeLineMarkerProvider"/>
+        <typedHandler implementation="dev.nativecore.ide.JsxTypedHandler" order="first"/>
+        <enterHandlerDelegate implementation="dev.nativecore.ide.JsxEnterHandler" order="first"/>
+        <inline.completion.provider order="first, before LSPInlineCompletionProvider"
+                                    implementation="dev.nativecore.ide.NextCodeProvider"/>
+        <completion.contributor language="any" order="first, before LSPCompletionContributor"
+                                implementationClass="dev.nativecore.ide.NativeCoreNeuralCompletionContributor"/>
+        <weigher key="completion" id="nativecore.symbol" order="first, before priority"
+                 implementationClass="dev.nativecore.ide.NativeCoreCompletionWeigher"/>
+        <completion.contributor language="any" order="last, before TextMateCompletionContributor, before wordCompletion"
+                                implementationClass="dev.nativecore.ide.ScriptCompletionFilter"/>
         <editorFactoryListener implementation="dev.nativecore.ide.ReactNativeEditorTools"/>
-        <iconProvider implementation="dev.nativecore.ide.ReactNativeIconProvider" order="first"/>
         <projectConfigurable groupId="tools" id="dev.nativecore.settings" displayName="React Native &amp; Expo"
                              instance="dev.nativecore.ide.ReactNativeConfigurable"/>
 
-        <toolWindow id="Running Devices" anchor="right" icon="icons/smartphone.svg"
+        <toolWindow id="Running Devices" stripeTitle="Device Preview" anchor="right" icon="icons/smartphone.svg"
                     factoryClass="dev.nativecore.ide.DeviceToolWindowFactory"/>
         <toolWindow id="Device Manager" anchor="right" secondary="true" icon="icons/android.svg"
                     factoryClass="dev.nativecore.ide.DeviceManagerToolWindowFactory"/>
@@ -32,6 +53,8 @@
         <liveTemplateContext contextId="NATIVECORE_RN" implementation="dev.nativecore.ide.ReactNativeTemplateContext"/>
         <liveTemplateContext contextId="NATIVECORE_JSX" implementation="dev.nativecore.ide.ReactNativeTemplateContext$Jsx"/>
         <defaultLiveTemplates file="/liveTemplates/NativeCoreReactNative.xml"/>
+        <directoryIndexExcludePolicy implementation="dev.nativecore.ide.ReactNativeIndexExclusions"/>
+        <treeStructureProvider implementation="dev.nativecore.ide.MobileProjectTree"/>
         <postStartupActivity implementation="dev.nativecore.ide.NativeCoreStartupActivity"/>
         <notificationGroup id="NativeCore" displayType="BALLOON"/>
         <statusBarWidgetFactory id="NativeCoreReactNativeStatus"
@@ -40,14 +63,20 @@
         <appStarter id="nativecoreCheck" implementation="dev.nativecore.ide.NativeCoreCheckStarter"/>
     </extensions>
 
+    <projectListeners>
+        <listener class="dev.nativecore.ide.AcceptedCompletionListener"
+                  topic="com.intellij.codeInsight.lookup.LookupManagerListener"/>
+    </projectListeners>
+
     <applicationListeners>
+        <listener class="dev.nativecore.ide.NativeCoreUpdates" topic="com.intellij.ide.AppLifecycleListener"/>
         <listener class="dev.nativecore.ide.NativeCoreStartupActivity" topic="com.intellij.ide.AppLifecycleListener"/>
     </applicationListeners>
 
     <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
         <server id="nativecore.typescript" name="NativeCore React Native &amp; Expo"
                 factoryClass="dev.nativecore.ide.NativeCoreLanguageServerFactory" singleton="false">
-            <description>TypeScript project intelligence and React Native completions supplied by the local NativeCore Rust engine.</description>
+            <description>TypeScript and JavaScript completions, signatures, navigation, and diagnostics from vtsls and the workspace TypeScript SDK.</description>
         </server>
         <fileNamePatternMapping patterns="*.ts" languageId="typescript" serverId="nativecore.typescript"/>
         <fileNamePatternMapping patterns="*.tsx" languageId="typescriptreact" serverId="nativecore.typescript"/>
@@ -106,7 +135,7 @@
             <add-to-group group-id="ViewMenu" anchor="last"/>
         </action>
         <action id="NativeCore.ClearCache" class="dev.nativecore.ide.NativeCoreActions$ClearCache"
-                icon="icons/refresh.svg" text="Restart Metro with Clean Cache"/>
+                icon="icons/refresh.svg" text="Restart Metro (Reset Cache)"/>
         <action id="NativeCore.Doctor" class="dev.nativecore.ide.NativeCoreActions$Doctor"
                 icon="icons/stethoscope.svg" text="Check React Native Setup (Doctor)"/>
         <action id="NativeCore.StartExpoWeb" class="dev.nativecore.ide.NativeCoreActions$StartExpoWeb" text="Start Expo Web"/>
@@ -127,11 +156,21 @@
         <action id="NativeCore.ClearAppData" class="dev.nativecore.ide.NativeCoreActions$ClearAppData"
                 icon="icons/trash.svg" text="Clear App Storage Data"/>
         <action id="NativeCore.GradleClean" class="dev.nativecore.ide.NativeCoreActions$GradleClean"
-                icon="icons/trash.svg" text="Clean Android Gradle Cache"/>
+                icon="icons/trash.svg" text="Clean Android Gradle Build"/>
+        <action id="NativeCore.ReinstallDebug" class="dev.nativecore.ide.NativeCoreActions$ReinstallDebug"
+                icon="icons/apk.svg" text="Reinstall Debug Appâ€¦"/>
+        <group id="NativeCore.Recovery" popup="true" text="React Native Recovery" icon="icons/settings.svg">
+            <reference ref="NativeCore.ClearCache"/>
+            <reference ref="NativeCore.GradleClean"/>
+            <reference ref="NativeCore.ReinstallDebug"/>
+        </group>
+        <action id="NativeCore.ConvertSvg" class="dev.nativecore.ide.ConvertSvgAction" text="Convert to React Native SVG Component">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
         <action id="NativeCore.ShowReactNative" class="dev.nativecore.ide.NativeCoreActions$ShowReactNative"
                 icon="icons/package.svg" text="Packages &amp; Scripts"/>
         <action id="NativeCore.ShowDevices" class="dev.nativecore.ide.NativeCoreActions$ShowDevices"
-                icon="icons/smartphone.svg" text="Running Devices"/>
+                icon="icons/smartphone.svg" text="Device Preview"/>
         <action id="NativeCore.ShowDeviceManager" class="dev.nativecore.ide.NativeCoreActions$ShowDeviceManager"
                 icon="icons/android.svg" text="Android Device Manager..."/>
         <action id="NativeCore.ShowConsole" class="dev.nativecore.ide.NativeCoreActions$ShowConsole"
@@ -163,6 +202,7 @@
             <reference ref="NativeCore.Doctor"/>
             <reference ref="NativeCore.DeepLink"/>
             <reference ref="NativeCore.ClearAppData"/>
+            <reference ref="NativeCore.ReinstallDebug"/>
             <reference ref="NativeCore.GradleClean"/>
             <separator/>
         </group>
@@ -171,6 +211,7 @@
         <group id="NativeCore.MainToolbar">
             <add-to-group group-id="MainToolbarRight" anchor="first"/>
             <reference ref="NativeCore.DeviceTargetCombo"/>
+            <reference ref="NativeCore.Recovery"/>
             <reference ref="NativeCore.Reload"/>
             <reference ref="NativeCore.OpenDevTools"/>
             <separator/>

@@ -17,15 +17,18 @@ import nativecore.NodeToolchain;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import com.intellij.ui.DocumentAdapter;
+import com.intellij.ui.JBColor;
+import com.intellij.ui.components.JBList;
+import com.intellij.ui.components.JBScrollPane;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Color;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import com.intellij.openapi.util.IconLoader;
 import com.intellij.util.ui.JBUI;
 import java.awt.GridLayout;
 import java.io.IOException;
@@ -41,13 +44,13 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         "Cross-Platform (Web + Mobile)", "Library / Module"};
 
     enum Template {
-        EMPTY(0, "Empty App", "Expo", "file-tsx.svg", "Single screen with a minimal entry file.", "blank"),
-        TABS(0, "Tabs Navigation", "Expo Router", "route-screen.svg", "File-based navigation with bottom tabs.", "tabs"),
-        DRAWER(0, "Drawer + Stack", "Expo Router", "route-screen.svg", "A drawer with an Expo Router stack.", "blank-typescript"),
-        NATIVEWIND(0, "NativeWind / Tailwind Starter", "NativeWind", "package.svg", "Expo Router with NativeWind v4 and Tailwind CSS.", "default"),
-        COMMUNITY(1, "Bare Android + iOS", "Community CLI", "file-tsx.svg", "Native Android and iOS source trees.", ""),
-        WEB(2, "Web + Mobile", "Expo Web", "route-screen.svg", "A minimal Expo app configured for Android, iOS, and web.", "blank"),
-        LIBRARY(3, "React Native Library", "TypeScript", "package.svg", "A reusable React Native component package with an Expo example.", "");
+        EMPTY(0, "Empty App", "Expo", "Single screen with a minimal entry file.", "blank"),
+        TABS(0, "Tabs Navigation", "Expo Router", "File-based navigation with bottom tabs.", "tabs"),
+        DRAWER(0, "Drawer + Stack", "Expo Router", "A drawer with an Expo Router stack.", "blank-typescript"),
+        NATIVEWIND(0, "NativeWind Starter", "Tailwind CSS", "Expo Router with NativeWind v4 and Tailwind CSS.", "default"),
+        COMMUNITY(1, "Bare Android + iOS", "Community CLI", "Native Android and iOS source trees.", ""),
+        WEB(2, "Web + Mobile", "Expo Web", "A minimal Expo app configured for Android, iOS, and web.", "blank"),
+        LIBRARY(3, "React Native Library", "TypeScript", "A reusable React Native component package with an Expo example.", "");
 
         final String label;
         final String stack;
@@ -55,7 +58,7 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         final String expoTemplate;
         final int category;
 
-        Template(int category, String label, String stack, String icon, String description, String expoTemplate) {
+        Template(int category, String label, String stack, String description, String expoTemplate) {
             this.category = category;
             this.label = label;
             this.stack = stack;
@@ -209,14 +212,14 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         final JComboBox<String> manager = new JComboBox<>(new String[]{"npm", "pnpm", "yarn", "bun"});
         final JComboBox<String> minSdk = new JComboBox<>(new String[]{"Template default", "24", "26", "28", "30", "33", "35"});
         Template template = Template.EMPTY;
-        private final JList<Template> gallery = new JList<>();
+        private final JBList<Template> gallery = new JBList<>();
         private boolean customId;
         private boolean suggestingId;
         private final CardLayout pages = new CardLayout();
         private final JPanel content = new JPanel(pages);
         private final JButton browse = new JButton("Browse…");
         private final JLabel selectedTemplate = new JLabel();
-        private final Action back = new AbstractAction("Back") {
+        private final Action back = new AbstractAction("Previous") {
             @Override public void actionPerformed(ActionEvent event) { showSetup(false); }
         };
         private boolean configuring;
@@ -251,11 +254,11 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         }
 
         @Override protected Action[] createActions() {
-            return new Action[]{getCancelAction(), back, getOKAction()};
+            return new Action[]{back, getOKAction(), getCancelAction()};
         }
 
         @Override protected JComponent createCenterPanel() {
-            content.setPreferredSize(JBUI.size(755, 355));
+            content.setPreferredSize(JBUI.size(870, 475));
             content.add(templateGallery(), "templates");
             content.add(projectSetup(), "setup");
             return content;
@@ -264,35 +267,52 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
         private JPanel templateGallery() {
             gallery.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             gallery.setLayoutOrientation(JList.HORIZONTAL_WRAP);
-            gallery.setVisibleRowCount(2);
-            gallery.setFixedCellWidth(JBUI.scale(238));
-            gallery.setFixedCellHeight(JBUI.scale(90));
+            gallery.setVisibleRowCount(0);
+            gallery.setFixedCellWidth(JBUI.scale(198));
+            gallery.setFixedCellHeight(JBUI.scale(185));
+            gallery.setBorder(JBUI.Borders.empty(4, 6));
             gallery.getAccessibleContext().setAccessibleName("Project templates");
             gallery.setCellRenderer((list, option, index, selected, focused) -> {
-                var tile = new JPanel(new BorderLayout(0, JBUI.scale(6)));
-                tile.setBackground(selected ? list.getSelectionBackground() : list.getBackground());
-                tile.setForeground(selected ? list.getSelectionForeground() : list.getForeground());
-                tile.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(selected
-                        ? list.getSelectionForeground() : com.intellij.ui.JBColor.border()),
-                    JBUI.Borders.empty(12, 12)));
-                var title = new JLabel(option.label);
-                title.setForeground(tile.getForeground());
+                var tile = new JPanel(new BorderLayout());
+                tile.setBackground(list.getBackground());
+                tile.setBorder(JBUI.Borders.empty(4));
+
+                var preview = new JPanel(new BorderLayout());
+                preview.setBackground(selected
+                    ? JBColor.namedColor("NativeCore.Template.selection", new JBColor(0xE8F1F8, 0x263B49))
+                    : list.getBackground());
+                preview.setBorder(selected
+                    ? JBUI.Borders.customLine(new JBColor(0x407A99, 0x629BB4))
+                    : JBUI.Borders.empty(1));
+                preview.add(new TemplatePreview(option), BorderLayout.CENTER);
+                var caption = new JPanel(new GridLayout(2, 1, 0, JBUI.scale(2)));
+                caption.setBackground(selected ? preview.getBackground() : list.getBackground());
+                caption.setBorder(JBUI.Borders.empty(4, 4, 9, 4));
+                var title = new JLabel(option.label, SwingConstants.CENTER);
                 title.setFont(title.getFont().deriveFont(Font.BOLD));
-                title.setIconTextGap(JBUI.scale(8));
-                var stack = new JLabel(option.stack);
-                stack.setForeground(tile.getForeground());
-                tile.add(new TemplatePreview(option), BorderLayout.WEST);
-                tile.add(title, BorderLayout.CENTER);
-                tile.add(stack, BorderLayout.SOUTH);
+                var stack = new JLabel(option.stack, SwingConstants.CENTER);
+                stack.setForeground(new JBColor(0x525D66, 0xAAB7C1));
+                caption.add(title);
+                caption.add(stack);
+                preview.add(caption, BorderLayout.SOUTH);
+                tile.add(preview);
                 return tile;
             });
             var description = new JLabel(template.description);
-            var categories = new JList<>(CATEGORIES);
-            categories.setFixedCellHeight(JBUI.scale(30));
+            description.setBorder(JBUI.Borders.empty(9, 13));
+            var categories = new JBList<>(CATEGORIES);
+            categories.setFixedCellHeight(JBUI.scale(34));
             categories.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-            categories.setPreferredSize(JBUI.size(218, 128));
+            categories.setVisibleRowCount(CATEGORIES.length);
             categories.getAccessibleContext().setAccessibleName("Template categories");
+            categories.setCellRenderer(new DefaultListCellRenderer() {
+                @Override public Component getListCellRendererComponent(JList<?> list, Object value,
+                        int index, boolean selected, boolean focused) {
+                    super.getListCellRendererComponent(list, value, index, selected, focused);
+                    setBorder(JBUI.Borders.empty(0, 13));
+                    return this;
+                }
+            });
             categories.addListSelectionListener(event -> {
                 if (event.getValueIsAdjusting() || categories.getSelectedIndex() < 0) return;
                 gallery.setListData(java.util.Arrays.stream(Template.values())
@@ -307,23 +327,36 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
             gallery.addMouseListener(new MouseAdapter() {
                 @Override public void mouseClicked(MouseEvent event) {
                     int index = gallery.locationToIndex(event.getPoint());
-                    if (event.getClickCount() == 2 && index >= 0
+                    if (SwingUtilities.isLeftMouseButton(event) && event.getClickCount() == 2 && index >= 0
                             && gallery.getCellBounds(index, index).contains(event.getPoint())) doOKAction();
                 }
             });
             categories.setSelectedIndex(0);
 
-            var panel = new JPanel(new BorderLayout(0, JBUI.scale(18)));
-            panel.setBorder(JBUI.Borders.empty(12, 14, 8, 14));
-            panel.add(heading("Choose a template", "Select the starting point for your React Native project."), BorderLayout.NORTH);
-            var choices = new JPanel(new BorderLayout(JBUI.scale(14), JBUI.scale(8)));
             var categoryPanel = new JPanel(new BorderLayout());
-            categoryPanel.setBorder(JBUI.Borders.customLine(com.intellij.ui.JBColor.border(), 0, 0, 0, 1));
-            categoryPanel.add(categories, BorderLayout.NORTH);
-            choices.add(categoryPanel, BorderLayout.WEST);
-            choices.add(new JScrollPane(gallery), BorderLayout.CENTER);
-            choices.add(description, BorderLayout.SOUTH);
-            panel.add(choices, BorderLayout.CENTER);
+            categoryPanel.setPreferredSize(JBUI.size(218, 0));
+            categoryPanel.setBorder(JBUI.Borders.customLine(JBColor.border(), 0, 0, 0, 1));
+            var categoryHeader = new JLabel("Templates");
+            categoryHeader.setForeground(new JBColor(0x525D66, 0xAAB7C1));
+            categoryHeader.setBorder(JBUI.Borders.empty(15, 13, 10, 13));
+            var rail = new JPanel(new BorderLayout());
+            rail.add(categoryHeader, BorderLayout.NORTH);
+            rail.add(categories, BorderLayout.CENTER);
+            categoryPanel.add(rail, BorderLayout.NORTH);
+            var scroll = new JBScrollPane(gallery, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+            scroll.setBorder(JBUI.Borders.empty());
+
+            var panel = new JPanel(new BorderLayout());
+            panel.setBorder(JBUI.Borders.customLine(JBColor.border(), 1, 0, 1, 0));
+            panel.add(categoryPanel, BorderLayout.WEST);
+            var previews = new JPanel(new BorderLayout());
+            previews.add(scroll, BorderLayout.CENTER);
+            var selectionDetails = new JPanel(new BorderLayout());
+            selectionDetails.setBorder(JBUI.Borders.customLine(JBColor.border(), 1, 0, 0, 0));
+            selectionDetails.add(description);
+            previews.add(selectionDetails, BorderLayout.SOUTH);
+            panel.add(previews, BorderLayout.CENTER);
             return panel;
         }
 
@@ -435,28 +468,102 @@ public final class NewReactNativeProjectAction extends DumbAwareAction {
     }
 
     private static final class TemplatePreview extends JComponent {
+        private static final Color PAPER = new Color(0xEAF1F5);
+        private static final Color FRAME = new Color(0x718696);
+        private static final Color INK = new Color(0x273D4B);
+        private static final Color TINT = new Color(0xA8D6DB);
+        private static final Color ACCENT = new Color(0x237984);
+        private static final Color QUIET = new Color(0xCBD7DF);
+
         private final Template template;
         TemplatePreview(Template template) {
             this.template = template;
-            setPreferredSize(JBUI.size(34, 45));
+            setPreferredSize(JBUI.size(150, 132));
         }
+
         @Override protected void paintComponent(java.awt.Graphics graphics) {
             var g = (java.awt.Graphics2D) graphics.create();
-            g.setColor(com.intellij.ui.JBColor.GRAY);
-            int x = JBUI.scale(2), y = JBUI.scale(2);
-            int width = getWidth() - 2 * x, height = getHeight() - 2 * y;
-            g.drawRoundRect(x, y, width, height, JBUI.scale(5), JBUI.scale(5));
-            g.drawLine(x, y + height / 5, x + width, y + height / 5);
-            if (template == Template.TABS) {
-                g.drawLine(x, y + height * 4 / 5, x + width, y + height * 4 / 5);
-                for (int i = 1; i < 3; i++)
-                    g.drawLine(x + width * i / 3, y + height * 4 / 5, x + width * i / 3, y + height);
-            } else if (template == Template.DRAWER) {
-                g.drawLine(x + width / 3, y + height / 5, x + width / 3, y + height);
-            } else {
-                g.drawRect(x + width / 5, y + height / 3, width * 3 / 5, height / 4);
+            try {
+                double scale = Math.min(Math.min(getWidth() / 140.0, getHeight() / 132.0), JBUI.scale(1.0f));
+                if (scale <= 0) return;
+                g.translate((getWidth() - 140 * scale) / 2, (getHeight() - 132 * scale) / 2);
+                g.scale(scale, scale);
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                switch (template) {
+                    case EMPTY -> {
+                        surface(g, 39, 6, 62, 120);
+                        block(g, TINT, 59, 51, 22, 22);
+                        block(g, FRAME, 56, 81, 28, 3);
+                        block(g, QUIET, 61, 89, 18, 3);
+                    }
+                    case TABS -> {
+                        surface(g, 39, 6, 62, 120);
+                        block(g, ACCENT, 49, 36, 25, 4);
+                        block(g, TINT, 49, 47, 42, 24);
+                        block(g, QUIET, 49, 77, 42, 12);
+                        block(g, QUIET, 44, 100, 52, 18);
+                        for (int i = 0; i < 3; i++) {
+                            block(g, i == 0 ? ACCENT : FRAME, 50 + 17 * i, 106, 6, 6);
+                        }
+                    }
+                    case DRAWER -> {
+                        surface(g, 39, 6, 62, 120);
+                        block(g, INK, 46, 33, 23, 83);
+                        block(g, TINT, 50, 42, 15, 11);
+                        for (int i = 0; i < 3; i++) block(g, QUIET, 50, 61 + i * 12, 12, 2);
+                        block(g, ACCENT, 74, 41, 16, 4);
+                        block(g, TINT, 74, 53, 18, 17);
+                        block(g, FRAME, 74, 78, 17, 3);
+                        block(g, QUIET, 74, 86, 13, 3);
+                    }
+                    case NATIVEWIND -> {
+                        surface(g, 39, 6, 62, 120);
+                        block(g, ACCENT, 49, 36, 32, 4);
+                        block(g, TINT, 49, 48, 42, 26);
+                        block(g, ACCENT, 49, 81, 19, 16);
+                        block(g, QUIET, 72, 81, 19, 16);
+                        block(g, INK, 49, 104, 42, 9);
+                    }
+                    case COMMUNITY -> {
+                        surface(g, 24, 22, 47, 92);
+                        surface(g, 69, 12, 47, 92);
+                        block(g, ACCENT, 33, 55, 24, 22);
+                        block(g, TINT, 78, 43, 29, 31);
+                        block(g, FRAME, 78, 83, 20, 3);
+                    }
+                    case WEB -> {
+                        surface(g, 12, 24, 101, 72);
+                        block(g, TINT, 20, 51, 56, 21);
+                        block(g, FRAME, 20, 80, 35, 3);
+                        surface(g, 91, 52, 36, 68);
+                        block(g, TINT, 98, 78, 22, 15);
+                        block(g, FRAME, 98, 100, 16, 3);
+                    }
+                    case LIBRARY -> {
+                        surface(g, 29, 23, 82, 86);
+                        block(g, TINT, 47, 53, 46, 34);
+                        g.setColor(INK);
+                        g.setFont(g.getFont().deriveFont(Font.BOLD, 15f));
+                        g.drawString("</>", 56, 75);
+                    }
+                }
+            } finally {
+                g.dispose();
             }
-            g.dispose();
+        }
+
+        private static void surface(java.awt.Graphics2D g, int x, int y, int width, int height) {
+            g.setColor(PAPER);
+            g.fillRoundRect(x, y, width, height, 12, 12);
+            g.setColor(FRAME);
+            g.drawRoundRect(x, y, width, height, 12, 12);
+            block(g, INK, x + 5, y + 6, width - 10, 14);
+            block(g, TINT, x + 9, y + 12, 7, 2);
+        }
+
+        private static void block(java.awt.Graphics2D g, Color color, int x, int y, int width, int height) {
+            g.setColor(color);
+            g.fillRoundRect(x, y, width, height, 4, 4);
         }
     }
 }

@@ -425,6 +425,13 @@ public final class BackendBridge {
         });
         else video.triggerDevMenu();
     }
+    public CompletableFuture<Void> preparePreview(String serial, boolean metroReady) {
+        if (!metroReady) return action("metro_reverse", serial);
+        return api.post("/rn/action", Map.of("action", "preview_ready", "serial", serial))
+            .thenCompose(reply -> Json.bool(Json.object(reply).get("reload"))
+                ? reloadJs() : CompletableFuture.completedFuture(null));
+    }
+
     public CompletableFuture<Void> reloadJs() {
         return metroStatus().thenCompose(status -> {
             if (!status.running()) return CompletableFuture.failedFuture(

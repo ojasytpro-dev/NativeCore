@@ -377,7 +377,7 @@ public final class DeviceManagerPanel extends IslandCard {
         if (item instanceof AvdRow(AvdInfo avd)) {
             boolean running = "running".equalsIgnoreCase(avd.state()) && !avd.runningSerial().isEmpty();
             if (running) {
-                JMenuItem focus = new JMenuItem("Open in Running Devices");
+                JMenuItem focus = new JMenuItem("Open in Device Preview");
                 focus.addActionListener(e -> controller.openInRunningDevices(avd.runningSerial()));
                 menu.add(focus);
 
@@ -421,7 +421,7 @@ public final class DeviceManagerPanel extends IslandCard {
                 menu.add(del);
             }
         } else if (item instanceof PhysicalRow(DeviceInfo dev)) {
-            JMenuItem open = new JMenuItem("Open in Running Devices");
+            JMenuItem open = new JMenuItem("Open in Device Preview");
             open.addActionListener(e -> controller.openInRunningDevices(dev.id()));
             menu.add(open);
         }
@@ -430,7 +430,7 @@ public final class DeviceManagerPanel extends IslandCard {
 
     private void promptWirelessInfo() {
         JOptionPane.showMessageDialog(this,
-            "Use Running Devices -> Connect Wireless ADB (host:port) or run `adb connect <ip>:<port>`.",
+            "Use Device Preview -> Connect Wireless ADB (host:port) or run `adb connect <ip>:<port>`.",
             "Wireless ADB", JOptionPane.INFORMATION_MESSAGE);
     }
 

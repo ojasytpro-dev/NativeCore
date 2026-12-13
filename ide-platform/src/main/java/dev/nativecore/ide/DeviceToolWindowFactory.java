@@ -18,14 +18,17 @@ public final class DeviceToolWindowFactory implements ToolWindowFactory, DumbAwa
         NativeCoreProjectService session = NativeCoreProjectService.get(project);
         DeviceStageIsland panel = new DeviceStageIsland(session::connect,
             session::refreshDevices,
-            () -> session.run(bridge -> bridge.stopStream()), session::refreshDevices,
+            session::disconnectPreview, session::refreshDevices,
             session::reloadJavaScript,
             () -> session.engine().thenAccept(bridge -> bridge.rotate()),
-            () -> session.engine().thenAccept(bridge -> bridge.devMenu()),
-            dark -> session.run(bridge -> bridge.action(dark ? "dark" : "light", session.serial())),
+            () -> session.deviceAction("dev_menu"),
+            () -> session.deviceAction("toggle_theme"),
             key -> session.engine().thenAccept(bridge -> { bridge.key(key, 0); bridge.key(key, 1); }),
             (action, x, y) -> session.engine().thenAccept(bridge -> bridge.touch(action, x, y)),
             telemetry -> { });
+        if (project.getBasePath() != null) {
+            panel.configureProjectActions(java.nio.file.Path.of(project.getBasePath()), session::openDeepLink);
+        }
         panel.addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) panel.setWorkbenchActive(panel.isShowing());
         });
@@ -37,7 +40,7 @@ public final class DeviceToolWindowFactory implements ToolWindowFactory, DumbAwa
                 editor.getScrollingModel().scrollToCaret(ScrollType.CENTER);
             }
         });
-        var content = ContentFactory.getInstance().createContent(panel, "", false);
+        var content = ContentFactory.getInstance().createContent(panel, toolWindow.getStripeTitle(), false);
         content.setDisposer(() -> panel.setWorkbenchActive(false));
         toolWindow.getContentManager().addContent(content);
         session.attachDevices(panel);

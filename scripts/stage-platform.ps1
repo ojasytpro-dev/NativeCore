@@ -1,13 +1,15 @@
 param(
     [Parameter(Mandatory=$true)][string]$PlatformPath,
     [Parameter(Mandatory=$true)][string]$PluginDirectory,
-    [string]$Version='3.0.3',
+    [string]$Version='3.0.4',
     [string]$NativeDirectory=''
 )
 $ErrorActionPreference='Stop'
 if($Version -notmatch '^\d+\.\d+\.\d+$'){throw 'Version must have three numeric components.'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repo=Split-Path -Parent $PSScriptRoot
+. "$PSScriptRoot/github-repository.ps1"
+$repository = Get-NativeCoreRepository
 $sdk=(Resolve-Path -LiteralPath $PlatformPath).Path
 $plugin=(Resolve-Path -LiteralPath $PluginDirectory).Path
 $info=Get-Content -LiteralPath (Join-Path $sdk 'product-info.json') -Raw | ConvertFrom-Json
@@ -64,7 +66,12 @@ do {
 } while($changed)
 
 foreach($item in Get-ChildItem -LiteralPath $sdk -Force | Where-Object Name -ne 'plugins') {
-    if ($item.Name -eq 'jbr') {
+    if ($item.Name -eq 'lib') {
+        # The Community test harness is not on the production boot classpath.
+        $lib = New-Item -ItemType Directory -Path (Join-Path $stage 'lib')
+        Get-ChildItem -LiteralPath $item.FullName -Force | Where-Object Name -ne 'testFramework.jar' |
+            Copy-Item -Destination $lib.FullName -Recurse
+    } elseif ($item.Name -eq 'jbr') {
         $runtime = New-Item -ItemType Directory -Path (Join-Path $stage 'jbr')
         # Keep the runtime and licenses. This distribution disables the embedded Chromium browser.
         $browserFiles = @('locales','cef_server.exe','chrome_100_percent.pak','chrome_200_percent.pak',
@@ -97,9 +104,44 @@ foreach($folder in Get-ChildItem -LiteralPath (Split-Path -Parent $plugin) -Dire
     Copy-Item -LiteralPath $folder.FullName -Destination (Join-Path $plugins $folder.Name) -Recurse -Force
     [void]$kept.Add($folder.Name)
 }
+# IntelliJ maps entity.other.attribute-name to DEFAULT_ATTRIBUTE, but has no
+# color key for meta.object-literal.key. Keep the original scope for selectors.
+$bundles=Join-Path $plugins 'textmate/lib/bundles'
+foreach($language in 'typescript-basics','javascript') {
+    $syntax=Join-Path $bundles "$language/syntaxes"
+    foreach($grammar in Get-ChildItem -LiteralPath $syntax -Filter '*Script*.tmLanguage.json') {
+        $source=[IO.File]::ReadAllText($grammar.FullName)
+        $mapped=$source -creplace '(meta\.object-literal\.key\.([jt]sx?))"', '$1 entity.other.attribute-name.$2"'
+        if($mapped -ne $source){[IO.File]::WriteAllText($grammar.FullName,$mapped,[Text.UTF8Encoding]::new($false))}
+    }
+}
 $native=Join-Path $plugins ((Split-Path -Leaf $plugin)+'/native')
 New-Item -ItemType Directory -Path $native -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $repo 'core-server/target/release/core-server.exe') -Destination $native
+Copy-Item -LiteralPath (Join-Path $repo 'core-server/target/release/nativecore-launcher.exe') -Destination (Join-Path $stage 'bin')
+[IO.File]::WriteAllText((Join-Path $stage 'bin/repository.txt'), $repository, [Text.Encoding]::ASCII)
+# Keep the official Node distribution private to the IDE. Verify cached downloads too.
+$nodeName = 'node-v24.21.0-win-x64'
+$nodeZip = Join-Path $repo "build/$nodeName.zip"
+if (!(Test-Path -LiteralPath $nodeZip)) {
+    & curl.exe --fail --location --silent --show-error --retry 2 --remove-on-error "https://nodejs.org/dist/v24.21.0/$nodeName.zip" -o $nodeZip
+    if ($LASTEXITCODE) { throw 'Failed to download the Node.js runtime.' }
+}
+$digest = [Security.Cryptography.SHA256]::Create()
+$stream = [IO.File]::OpenRead($nodeZip)
+try { $checksum = [BitConverter]::ToString($digest.ComputeHash($stream)).Replace('-','') }
+finally { $stream.Dispose(); $digest.Dispose() }
+if ($checksum -ne '158F7685B44DE51F6C0DF1D153526CBCD3E1BC739A8DFC607721CEF75DE9E541') {
+    throw "Invalid Node.js archive checksum: $nodeZip"
+}
+$nodeDir = New-Item -ItemType Directory -Path (Join-Path $native 'node')
+& tar.exe -xf $nodeZip --strip-components 1 -C $nodeDir.FullName
+if ($LASTEXITCODE) { throw 'Node.js extraction failed.' }
+$languageModules=New-Item -ItemType Directory -Path (Join-Path $native 'node_modules')
+# npm ci produces a locked runtime tree including vtsls' nested protocol dependencies.
+Get-ChildItem -LiteralPath (Join-Path $repo 'core-server/node_modules') -Directory |
+    Where-Object Name -ne '.bin' |
+    Copy-Item -Destination $languageModules.FullName -Recurse -Exclude '*.map'
 $customNativeDirectory = [bool]$NativeDirectory
 if(!$NativeDirectory){$NativeDirectory=Join-Path $repo 'nativecore-engine/build'}
 if(Test-Path -LiteralPath $NativeDirectory) {
@@ -117,12 +159,22 @@ foreach($file in @('package.json','LICENSE','ThirdPartyNotices.txt')) {
     Copy-Item -LiteralPath (Join-Path $tailwindSource $file) -Destination $tailwindTarget.Parent.FullName
 }
 Copy-Item -LiteralPath (Join-Path $repo 'nativecore-engine/licenses') -Destination (Join-Path $native 'licenses') -Recurse
+if(Test-Path (Join-Path $NativeDirectory 'nativecore-predictor.exe')) {
+    Copy-Item (Join-Path $NativeDirectory 'nativecore-predictor.exe') -Destination (Join-Path $native 'nativecore-engine.exe')
+    $models = New-Item -ItemType Directory -Path (Join-Path $native 'models')
+    Get-ChildItem (Join-Path $repo 'nativecore-engine/models') -File |
+        Where-Object Name -in 'rn_vocab.json','rn_intellisense.onnx' | Copy-Item -Destination $models.FullName
+    $ortLicense = New-Item -ItemType Directory -Path (Join-Path $native 'licenses/onnxruntime')
+    foreach($notice in 'LICENSE','ThirdPartyNotices.txt') {
+        Copy-Item (Join-Path $NativeDirectory $notice) -Destination $ortLicense.FullName
+    }
+}
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $stage 'NativeCore-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $repo 'THIRD-PARTY-NOTICES.md') -Destination $stage
 
 # Replace the Community product descriptor in this copy, never in Gradle's SDK cache.
 $descriptor=Get-Content -LiteralPath (Join-Path $repo 'ide-platform/src/main/resources/idea/ApplicationInfo.xml') -Raw
-$descriptor=$descriptor.Replace('__BUILD__',$info.buildNumber).Replace('__BUILD_DATE__',(Get-Date -Format 'yyyyMMdd'))
+$descriptor=$descriptor.Replace('__BUILD__',$info.buildNumber).Replace('__BUILD_DATE__',[DateTime]::UtcNow.ToString('yyyyMMddHHmm'))
 $parts=$Version.Split('.')
 $descriptor=$descriptor.Replace('__MAJOR__',$parts[0]).Replace('__MINOR__',$parts[1]).Replace('__PATCH__',$parts[2])
 $patched=0
@@ -134,10 +186,16 @@ foreach($jar in Get-ChildItem -LiteralPath (Join-Path $stage 'lib') -Filter '*.j
         $entry.Delete()
         $writer=[IO.StreamWriter]::new($archive.CreateEntry('idea/IdeaApplicationInfo.xml').Open(),[Text.UTF8Encoding]::new($false))
         try {$writer.Write($descriptor)} finally {$writer.Dispose()}
-        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $repo 'ui-swing/resources/icons/nativecore.svg'),'nativecore.svg') | Out-Null
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $repo 'ide-platform/src/main/resources/icon.svg'),'nativecore.svg') | Out-Null
         $logoEntry=$archive.GetEntry('nativecore.png')
         if($logoEntry){$logoEntry.Delete()}
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $repo 'ui-swing/resources/branding/nativecore.png'),'nativecore.png') | Out-Null
+        foreach($asset in 'splash.png','splash@2x.png','icon.svg','icon_16.png','icon_32.png','icon_128.png'){
+            $existing=$archive.GetEntry($asset)
+            if($existing){$existing.Delete()}
+            $source=Join-Path $repo "ide-platform/src/main/resources/$asset"
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$source,$asset) | Out-Null
+        }
         $patched++
     } finally {$archive.Dispose()}
 }
@@ -150,9 +208,10 @@ Copy-Item -LiteralPath $launcher -Destination (Join-Path $stage 'bin/nativecore6
 $vmTarget=Join-Path $stage 'bin/nativecore64.exe.vmoptions'
 Copy-Item -LiteralPath (Join-Path $stage $launch.vmOptionsFilePath) -Destination $vmTarget
 $vmLines=@(Get-Content -LiteralPath $vmTarget | Where-Object {
-    $_ -notmatch '^-XX:CICompilerCount=' -and $_ -notmatch '^-Xms' -and $_ -notmatch '^-Dide\.browser\.jcef\.enabled=' -and $_ -notmatch '^-Dwsl\.use\.remote\.agent\.for\.nio\.filesystem='
+    $_ -notmatch '^-Xm[sx]' -and
+    $_ -notmatch '^-XX:(CICompilerCount=|SoftRefLRUPolicyMSPerMB=|[+-]UseG1GC)' -and $_ -notmatch '^-Dide\.browser\.jcef\.enabled=' -and $_ -notmatch '^-Dwsl\.use\.remote\.agent\.for\.nio\.filesystem='
 })
-$vmLines=@('-Xms256m')+$vmLines+@(
+$vmLines=@('-Xms256m','-Xmx1536m','-XX:+UseG1GC','-XX:SoftRefLRUPolicyMSPerMB=50')+$vmLines+@(
     '-Dide.browser.jcef.enabled=false',
     '-Dwsl.use.remote.agent.for.nio.filesystem=false',
     '-Dide.show.tips.on.startup.default.value=false',
@@ -162,7 +221,7 @@ $vmLines=@('-Xms256m')+$vmLines+@(
 )
 [IO.File]::WriteAllLines($vmTarget,$vmLines,[Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $repo 'ui-swing/resources/branding/nativecore.ico') -Destination (Join-Path $stage 'bin/nativecore.ico')
-Copy-Item -LiteralPath (Join-Path $repo 'ui-swing/resources/icons/nativecore.svg') -Destination (Join-Path $stage 'bin/nativecore.svg')
+Copy-Item -LiteralPath (Join-Path $repo 'ide-platform/src/main/resources/icon.svg') -Destination (Join-Path $stage 'bin/nativecore.svg')
 & (Join-Path $PSScriptRoot 'set-launcher-icon.ps1') -Executable (Join-Path $stage 'bin/nativecore64.exe') -Icon (Join-Path $stage 'bin/nativecore.ico')
 # The platform can also fall back to the original bin icon filenames.
 Copy-Item -LiteralPath (Join-Path $stage 'bin/nativecore.ico') -Destination (Join-Path $stage 'bin/idea.ico') -Force
@@ -170,7 +229,8 @@ Copy-Item -LiteralPath (Join-Path $stage 'bin/nativecore.svg') -Destination (Joi
 $launch.launcherPath='bin/nativecore64.exe'
 $launch.vmOptionsFilePath='bin/nativecore64.exe.vmoptions'
 $launch.additionalJvmArguments=@($launch.additionalJvmArguments | Where-Object {$_ -notlike '-Didea.vendor.name=*' -and $_ -notlike '-Didea.paths.selector=*' -and $_ -ne '-Dsplash=true' -and $_ -notlike '-Dwsl.use.remote.agent*'})+@(
-    '-Didea.vendor.name=NativeCore',('-Didea.paths.selector=NativeCore'+$Version),
+    '-Dsplash=true','-Didea.vendor.name=NativeCore',('-Didea.paths.selector=NativeCore'+$Version),
+    '-Dskiko.library.path=%IDE_HOME%/lib/skiko-awt-runtime-all',
     '-Dintellij.platform.load.app.info.from.resources=true','-Didea.properties.file=%IDE_HOME%/bin/nativecore.properties',
     '-Didea.disable.collect.statistics=true','-Didea.suppress.statistics.report=true',
     '-Dide.browser.jcef.enabled=false','-Dwsl.use.remote.agent.for.nio.filesystem=false',
@@ -187,12 +247,13 @@ $info.layout=@($info.layout | Where-Object {
     @($paths | Where-Object {!$kept.Contains(($_ -split '/')[1])}).Count -eq 0
 })
 [IO.File]::WriteAllText((Join-Path $stage 'product-info.json'),($info | ConvertTo-Json -Depth 60),[Text.UTF8Encoding]::new($false))
-# Explicit properties make this product use its own settings and plugin directory.
-@'
-idea.config.path=${user.home}/.nativecore/platform/config
+# Keep the versioned profile selected by idea.paths.selector. A BOM previously
+# made Java ignore the first property, so existing settings live in AppData.
+$properties=@'
 idea.system.path=${user.home}/.nativecore/platform/system
 idea.log.path=${user.home}/.nativecore/platform/log
-'@ | Set-Content -LiteralPath (Join-Path $stage 'bin/nativecore.properties') -Encoding utf8
+'@
+[IO.File]::WriteAllText((Join-Path $stage 'bin/nativecore.properties'),$properties,[Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText((Join-Path $repo 'build/nativecore-platform.path'),$stage,[Text.UTF8Encoding]::new($false))
 $removed=@($metadata | Where-Object {!$_.Keep} | ForEach-Object {$_.Folder.Name})
 "Staged NativeCore at $stage"

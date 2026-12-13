@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(nativecore_engine VERSION 0.3.0 LANGUAGES CXX)
+project(nativecore_engine VERSION 3.0.4 LANGUAGES CXX)
+
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    include(src/intellisense/predictor.cmake)
+endif()
 
 # Native video conversion is CPU-heavy. Optimize single-config builds by default.
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)

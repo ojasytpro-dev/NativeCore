@@ -1,0 +1,320 @@
+/* Shared Editorial Eyebrow */
+.section-mono-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--slate);
+}
+
+/* 1. Connected Developer Workflow Pipeline (#workflow) */
+.workflow-section {
+  border-top: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.workflow-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: clamp(36px, 5vw, 68px) var(--gutter) clamp(22px, 3vw, 38px);
+}
+
+.workflow-header h2 {
+  margin: 0;
+  font-size: clamp(1.8rem, 3.4vw, 3.15rem);
+  font-weight: 660;
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+.pipeline-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.pipeline-step {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(24px, 3vw, 38px) clamp(22px, 3vw, 40px);
+  background: var(--canvas);
+}
+
+.pipeline-step:not(:last-child) {
+  border-right: 1px solid var(--hairline);
+}
+
+.pipeline-step:hover {
+  background: var(--surface-hover, #f0f0ec);
+}
+
+/* Connected Node + Animated Progress Track */
+.pipeline-node-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.pipeline-node {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-hover);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.pipeline-track {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+
+.pipeline-beam {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 44%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--slate));
+  transform: translateX(-120%);
+  animation: pipeline-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) var(--beam-delay, 0s) 1;
+}
+
+@keyframes pipeline-sweep {
+  0% {
+    transform: translateX(-120%);
+  }
+  55%,
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.pipeline-terminal-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--slate);
+}
+
+.pipeline-step h3 {
+  margin: 0;
+  font-size: clamp(1.1rem, 1.65vw, 1.3rem);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+.pipeline-step p {
+  margin: 8px 0 20px;
+  font-size: 14px;
+  line-height: 1.55;
+  text-wrap: pretty;
+  color: var(--slate);
+}
+
+.pipeline-step p code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Dark Terminal Command Pill */
+.pipeline-cmd {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 7px 11px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: #17171b;
+}
+
+.pipeline-cmd code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: #f4f4f5;
+  overflow-wrap: anywhere;
+}
+
+/* 2. Release Notes & Platform Availability Roadmap (#roadmap) */
+.roadmap-section {
+  border-top: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.roadmap-col {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(26px, 3.6vw, 44px) var(--gutter);
+}
+
+.roadmap-col-notes {
+  border-right: 1px solid var(--hairline);
+}
+
+.roadmap-col h2,
+.roadmap-col h3 {
+  margin: 10px 0 0;
+  font-size: clamp(1.3rem, 2.2vw, 1.72rem);
+  font-weight: 660;
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.roadmap-changelog {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--hairline);
+}
+
+.roadmap-changelog li {
+  position: relative;
+  padding: 12px 0 12px 18px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.roadmap-changelog li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 20px;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--slate);
+}
+
+.platform-ledger {
+  margin: 18px 0 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.platform-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 11px 8px;
+  border-bottom: 1px solid var(--hairline);
+  transition: var(--hover);
+}
+
+.platform-row:hover {
+  background: var(--surface-hover, #f0f0ec);
+}
+
+.platform-row dt {
+  font-size: 14px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.platform-row dd {
+  margin: 0;
+}
+
+.platform-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.platform-badge-cobalt { color: var(--ink); }
+.platform-badge-neutral { color: var(--slate); }
+
+/* Responsive Breakpoints */
+@media (max-width: 860px) {
+  .pipeline-grid,
+  .roadmap-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pipeline-step:not(:last-child) {
+    border-right: 0;
+  }
+
+  .pipeline-step:not(:first-child) {
+    border-top: 1px solid var(--hairline);
+  }
+
+  .roadmap-col-notes {
+    border-right: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-step,
+  .platform-row {
+    transition: none;
+  }
+
+  .pipeline-beam {
+    animation: none;
+    transform: translateX(0);
+    width: 100%;
+    background: var(--slate);
+    opacity: 0.45;
+  }
+}
+
+.pipeline-grid { margin-inline: var(--gutter); gap: 12px; border: 0; background: transparent; }
+.pipeline-step { border: 1px solid var(--hairline); border-radius: 16px; background: var(--surface); }
+.pipeline-step:not(:last-child) { border-right: 1px solid var(--hairline); }
+.pipeline-step:not(:first-child) { border-top: 1px solid var(--hairline); }
+.workflow-section { padding-bottom: clamp(36px, 5vw, 68px); }
+.pipeline-step:hover { background: var(--surface-hover); }
+.roadmap-col { padding-block: clamp(36px, 5vw, 68px); }

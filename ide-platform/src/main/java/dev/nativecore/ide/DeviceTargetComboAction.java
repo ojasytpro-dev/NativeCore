@@ -49,7 +49,7 @@ public final class DeviceTargetComboAction extends ComboBoxAction implements Dum
         if (!online.isEmpty()) {
             group.addSeparator("Connected Devices");
             for (BackendBridge.Device dev : online) {
-                group.add(new AnAction(dev.name() + " (" + dev.id() + ")", "Connect Running Devices to " + dev.id(),
+                group.add(new AnAction(dev.name() + " (" + dev.id() + ")", "Connect Device Preview to " + dev.id(),
                     IconLoader.getIcon("/icons/android.svg", DeviceTargetComboAction.class)) {
                     @Override public void actionPerformed(@NotNull AnActionEvent e) {
                         session.connectSerial(dev.id());
@@ -61,7 +61,7 @@ public final class DeviceTargetComboAction extends ComboBoxAction implements Dum
         if (!avds.isEmpty()) {
             group.addSeparator("Virtual Devices (C++ Emulator)");
             for (String avdName : avds) {
-                group.add(new AnAction("Launch " + avdName, "Boot emulator docked in Running Devices",
+                group.add(new AnAction("Launch " + avdName, "Boot emulator docked in Device Preview",
                     IconLoader.getIcon("/icons/play.svg", DeviceTargetComboAction.class)) {
                     @Override public void actionPerformed(@NotNull AnActionEvent e) {
                         session.launchAndConnectAvd(avdName);
@@ -78,7 +78,7 @@ public final class DeviceTargetComboAction extends ComboBoxAction implements Dum
                 if (w != null) w.activate(null, true);
             }
         });
-        group.add(new AnAction("Open Running Devices", "Focus live framebuffer viewport",
+        group.add(new AnAction("Open Device Preview", "Focus live framebuffer viewport",
             IconLoader.getIcon("/icons/smartphone.svg", DeviceTargetComboAction.class)) {
             @Override public void actionPerformed(@NotNull AnActionEvent e) {
                 var w = ToolWindowManager.getInstance(project).getToolWindow("Running Devices");

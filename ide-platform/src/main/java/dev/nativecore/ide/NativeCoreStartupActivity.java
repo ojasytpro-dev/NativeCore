@@ -40,34 +40,64 @@ public final class NativeCoreStartupActivity implements StartupActivity.DumbAwar
         stripGlobalPromotions();
         lockNewProjectActions();
         ensureDefaultDarkTheme();
+        var app = ApplicationManager.getApplication();
+        if (!app.isHeadlessEnvironment()) app.invokeLater(NativeCoreStartupActivity::ensureEditorDefaults);
+    }
+
+    static void ensureEditorDefaults() {
+        var props = PropertiesComponent.getInstance();
+        String key = "nativecore.typography.v2";
+        if (props.getBoolean(key, false)) return;
+        var options = com.intellij.openapi.editor.colors.impl.AppEditorFontOptions.getInstance();
+        var current = options.getFontPreferences();
+        var prefs = new com.intellij.openapi.editor.colors.impl.FontPreferencesImpl();
+        current.copyTo(prefs);
+        String family = current.getFontFamily();
+        if (!props.getBoolean("nativecore.font.initialized", false)
+                && current.getSize(family) == com.intellij.openapi.editor.colors.FontPreferences.DEFAULT_FONT_SIZE) {
+            prefs.setSize(family, 14);
+        }
+        if (current.getLineSpacing() == com.intellij.openapi.editor.colors.FontPreferences.DEFAULT_LINE_SPACING) {
+            prefs.setLineSpacing(1.45f);
+        }
+        options.update(prefs);
+        var console = com.intellij.openapi.editor.colors.impl.AppConsoleFontOptions.getInstance();
+        if (console.isUseEditorFont()) {
+            var consolePrefs = new com.intellij.openapi.editor.colors.impl.FontPreferencesImpl();
+            prefs.copyTo(consolePrefs);
+            consolePrefs.setSize(family, 13);
+            console.setUseEditorFont(false);
+            console.update(consolePrefs);
+        }
+        com.intellij.openapi.editor.EditorFactory.getInstance().refreshAllEditors();
+        props.setValue(key, true);
     }
 
     private static void ensureDefaultDarkTheme() {
         var app = ApplicationManager.getApplication();
         if (app == null || app.isHeadlessEnvironment()) return;
         PropertiesComponent props = PropertiesComponent.getInstance();
-        if (props.getBoolean("nativecore.theme.init.v1", false)) return;
-        props.setValue("nativecore.theme.init.v1", true);
-
+        String key = "nativecore.themePack.initialized";
+        if (props.getBoolean(key, false)) return;
         app.invokeLater(() -> {
             LafManager laf = LafManager.getInstance();
-            if (laf == null) return;
-            UIThemeLookAndFeelInfo current = laf.getCurrentUIThemeLookAndFeel();
-            if (current != null && current.isDark()) return;
-            UIThemeLookAndFeelInfo fallbackDark = null;
+            var current = laf.getCurrentUIThemeLookAndFeel();
+            if (current != null && !"NativeCore Dark".equals(current.getName())
+                    && (props.getBoolean("nativecore.obsidian.initialized", false) || !List.of("Dark", "Darcula", "Light", "IntelliJ Light", "New Dark", "New Light",
+                    "Islands Dark", "Islands Light").contains(current.getName()))) {
+                props.setValue(key, true);
+                return;
+            }
             for (UIThemeLookAndFeelInfo theme : kotlin.sequences.SequencesKt.asIterable(laf.getInstalledThemes())) {
-                if (!theme.isDark()) continue;
-                String name = theme.getName();
-                if (name.contains("Islands") || name.equals("Dark")) {
+                if ("NativeCore Dark".equals(theme.getName())) {
                     laf.setCurrentLookAndFeel(theme, true);
+                    var colors = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance();
+                    var scheme = colors.getSchemeForCurrentUITheme();
+                    if (scheme != null) colors.setGlobalScheme(scheme);
                     laf.updateUI();
+                    props.setValue(key, true);
                     return;
                 }
-                if (fallbackDark == null) fallbackDark = theme;
-            }
-            if (fallbackDark != null) {
-                laf.setCurrentLookAndFeel(fallbackDark, true);
-                laf.updateUI();
             }
         });
     }
@@ -82,6 +112,25 @@ public final class NativeCoreStartupActivity implements StartupActivity.DumbAwar
             if (project.isDisposed()) return;
             EditorNotifications.getInstance(project).updateAllNotifications();
             ensureReactNativeRunConfigurations(project);
+            var props = PropertiesComponent.getInstance(project);
+            if (!ApplicationManager.getApplication().isHeadlessEnvironment()
+                    && !props.getBoolean("nativecore.compactTree", false)
+                    && ReactNativeWorkspace.of(project).isMobile()) {
+                var view = com.intellij.ide.projectView.ProjectView.getInstance(project);
+                String pane = com.intellij.ide.projectView.impl.ProjectViewPane.ID;
+                view.setCompactDirectories(pane, true);
+                view.setHideEmptyPackages(pane, true);
+                props.setValue("nativecore.compactTree", true);
+            }
+            if (!ApplicationManager.getApplication().isHeadlessEnvironment()
+                    && !props.getBoolean("nativecore.stripes.v2", false)) {
+                var manager = com.intellij.openapi.wm.ToolWindowManager.getInstance(project);
+                for (String id : List.of("Bookmarks", "Notifications", "Meet New UI", "Structure", "TODO", "Learn", "Endpoints")) {
+                    var window = manager.getToolWindow(id);
+                    if (window != null && !window.isVisible()) window.setShowStripeButton(false);
+                }
+                props.setValue("nativecore.stripes.v2", true);
+            }
         });
     }
 

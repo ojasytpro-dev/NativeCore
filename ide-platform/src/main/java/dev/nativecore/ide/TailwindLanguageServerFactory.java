@@ -10,7 +10,6 @@ import com.redhat.devtools.lsp4ij.client.LanguageClientImpl;
 import com.redhat.devtools.lsp4ij.server.OSProcessStreamConnectionProvider;
 import com.redhat.devtools.lsp4ij.server.StreamConnectionProvider;
 import nativecore.Json;
-import nativecore.NodeToolchain;
 import org.eclipse.lsp4j.ConfigurationParams;
 import org.jetbrains.annotations.NotNull;
 
@@ -70,8 +69,7 @@ public final class TailwindLanguageServerFactory implements LanguageServerFactor
             ? NativeCorePaths.engine().resolveSibling("tailwind/bin/tailwindcss-language-server")
             : Path.of(developmentServer);
         if (!Files.isRegularFile(server)) throw new IllegalStateException("The bundled Tailwind language server is missing.");
-        String node = NodeToolchain.windowsNpmDirectory()
-            .map(bin -> bin.resolve("node.exe").toString()).orElse("node");
+        String node = NativeCorePaths.languageServerNode();
         var command = new GeneralCommandLine(node, server.toString(), "--stdio");
         if (project.getBasePath() != null) command.withWorkDirectory(project.getBasePath());
         return new OSProcessStreamConnectionProvider(command);

@@ -410,10 +410,20 @@ public:
             return resultJson(false, "", 0, "Android SDK emulator or adb not found");
         }
 
+        // The gRPC endpoint appears before Android can accept shell commands.
+        auto booted = [&](const std::string& serial) {
+            return !serial.empty() && trim(runProcess(adb, {"-s", serial, "shell", "getprop", "sys.boot_completed"}, {}, 4000).output) == "1";
+        };
         // Check if already running.
         for (const auto& ep : scanRunningEndpoints()) {
             if (ep.avdName == avdName || replaceChar(ep.avdName, ' ', '_') == avdName) {
                 emitLog("device-manager: AVD already running at " + ep.serial);
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(90);
+                while (!booted(ep.serial)) {
+                    if (std::chrono::steady_clock::now() >= deadline)
+                        return resultJson(false, ep.serial, ep.grpcPort, "Timed out waiting for Android emulator boot");
+                    std::this_thread::sleep_for(std::chrono::seconds(1));
+                }
                 return resultJson(true, ep.serial, ep.grpcPort, "");
             }
         }
@@ -430,7 +440,7 @@ public:
             "-gpu", "host",
             "-no-boot-anim",
             "-no-audio",
-            "-cores", "4",
+            "-cores", "2",
             "-memory", "2048",
             "-netfast"
         };
@@ -487,12 +497,9 @@ public:
                 }
             }
 
-            if (!resolvedSerial.empty()) {
-                const ProcessResult bootRes = runProcess(adb, {"-s", resolvedSerial, "shell", "getprop", "sys.boot_completed"}, {}, 4000);
-                if (trim(bootRes.output) == "1") {
-                    emitLog("device-manager: " + resolvedSerial + " booted cleanly");
-                    return resultJson(true, resolvedSerial, resolvedGrpcPort, "");
-                }
+            if (booted(resolvedSerial)) {
+                emitLog("device-manager: " + resolvedSerial + " booted cleanly");
+                return resultJson(true, resolvedSerial, resolvedGrpcPort, "");
             }
 
             std::this_thread::sleep_for(std::chrono::milliseconds(1000));

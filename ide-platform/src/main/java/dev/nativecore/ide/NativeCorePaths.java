@@ -20,6 +20,13 @@ final class NativeCorePaths {
         return binary;
     }
 
+    static String languageServerNode() {
+        Path bundled = engine().resolveSibling("node").resolve("node.exe");
+        if (Files.isRegularFile(bundled)) return bundled.toString();
+        return nativecore.NodeToolchain.windowsNpmDirectory()
+            .map(bin -> bin.resolve("node.exe").toString()).orElse("node");
+    }
+
     static void configure() {
         Path engine = engine();
         System.setProperty("nativecore.engine", engine.toString());

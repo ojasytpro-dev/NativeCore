@@ -36,7 +36,7 @@ public final class ReactNativeLineMarkerProvider implements LineMarkerProvider {
                 element,
                 element.getTextRange(),
                 icon,
-                el -> "Preview / Open route " + routeUrl + " in Running Devices",
+                el -> "Preview / Open route " + routeUrl + " in Device Preview",
                 (e, el) -> {
                     var project = el.getProject();
                     var session = NativeCoreProjectService.get(project);

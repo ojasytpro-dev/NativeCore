@@ -1,0 +1,120 @@
+name: NativeCore Windows release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nativecore-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}\core-server\target
+      FFMPEG_ROOT: ${{ github.workspace }}\build\ffmpeg
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify release version
+        id: release
+        shell: pwsh
+        run: |
+          $line = (Select-String -Path core-server/Cargo.toml -Pattern '^version = "([0-9]+\.[0-9]+\.[0-9]+)"$').Matches
+          $version = $line.Groups[1].Value
+          if (!$version -or !(Select-String -Path build.gradle.kts -SimpleMatch -Pattern "getOrElse(`"$version`")")) { throw 'Inconsistent version metadata' }
+          $tag = "v$version"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) { throw 'Tag mismatch' }
+          if ($env:GITHUB_REF_TYPE -ne 'tag') {
+            $commit = git rev-list -n 1 "refs/tags/$tag"
+            if ($LASTEXITCODE -or $commit -ne $env:GITHUB_SHA) { throw "Dispatch on $tag or the exact tagged commit" }
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            core-server/package-lock.json
+            ide-platform/tailwind/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core-server -> target
+      - uses: msys2/setup-msys2@v2
+        id: msys
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ninja
+      - uses: actions/cache@v4
+        with:
+          path: |
+            nativecore-engine/build/predict-sdk
+            build/ffmpeg
+            build/node-v24.21.0-win-x64.zip
+          key: cmake-x64-ffmpeg81-${{ hashFiles('nativecore-engine/CMakeLists.txt', 'nativecore-engine/src/intellisense/predictor.cmake', 'scripts/stage-platform.ps1') }}
+      - name: Install Inno Setup 6 and FFmpeg SDK
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSYS_PATH: ${{ steps.msys.outputs.msys2-location }}
+        run: |
+          "$env:MSYS_PATH\ucrt64\bin" >> $env:GITHUB_PATH
+          choco install innosetup --version=6.4.3 --allow-downgrade -y --no-progress
+          if ($LASTEXITCODE -notin 0,3010) { throw 'Inno Setup installation failed' }
+          if (!(Test-Path "$env:FFMPEG_ROOT/include/libavcodec/avcodec.h")) {
+            $asset = (gh api repos/BtbN/FFmpeg-Builds/releases/latest | ConvertFrom-Json).assets |
+              Where-Object name -eq 'ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip'
+            if (!$asset.digest) { throw 'Missing FFmpeg release digest' }
+            curl.exe -fLsS --retry 3 $asset.browser_download_url -o "$env:RUNNER_TEMP/ffmpeg.zip"
+            if ($asset.digest -ne ('sha256:' + (Get-FileHash "$env:RUNNER_TEMP/ffmpeg.zip").Hash)) { throw 'FFmpeg checksum failed' }
+            New-Item -ItemType Directory -Path $env:FFMPEG_ROOT -Force | Out-Null
+            tar.exe -xf "$env:RUNNER_TEMP/ffmpeg.zip" --strip-components 1 -C $env:FFMPEG_ROOT
+            if ($LASTEXITCODE) { throw 'FFmpeg extraction failed' }
+          }
+          exit 0
+      - name: Compile native targets and run Rust tests
+        shell: pwsh
+        run: |
+          cmake -S nativecore-engine -B nativecore-engine/build -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release "-DFFMPEG_ROOT=$env:FFMPEG_ROOT"
+          if ($LASTEXITCODE) { throw 'CMake configure failed' }
+          cmake --build nativecore-engine/build --config Release -j 2
+          if ($LASTEXITCODE) { throw 'C++ build failed' }
+          cargo test --locked --release --manifest-path core-server/Cargo.toml
+      - name: Compile Kotlin and Java, stage and build installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
+      - name: Build patch, checksums and manifest
+        shell: pwsh
+        run: ./scripts/package-ota.ps1
+      - name: Test patch extraction against an isolated installation
+        shell: pwsh
+        run: cargo test --locked --release --manifest-path core-server/Cargo.toml --bin core-server verify_release_patch -- --ignored
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: NativeCore ${{ steps.release.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/NativeCore-Setup-${{ steps.release.outputs.version }}-win64.exe
+            dist/NativeCore-Setup-${{ steps.release.outputs.version }}-win64.exe.sha256
+            dist/NativeCore-patch-${{ steps.release.outputs.version }}-win64.zip
+            dist/NativeCore-patch-${{ steps.release.outputs.version }}-win64.zip.sha256
+            dist/latest.json

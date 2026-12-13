@@ -55,6 +55,10 @@ pub async fn output(mut command: Command) -> Result<Vec<u8>> {
 
 pub fn spawn_captured(mut command: Command) -> Result<ManagedChild> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    spawn_managed(command)
+}
+
+pub fn spawn_managed(command: Command) -> Result<ManagedChild> {
     let tool = command
         .as_std()
         .get_program()

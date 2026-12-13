@@ -127,8 +127,8 @@ public final class WorkbenchFrame extends JFrame {
             () -> {
                 if (bridge != null) bridge.devMenu();
             },
-            dark -> {
-                if (bridge != null) bridge.action(dark ? "dark" : "light", selectedDeviceId());
+            () -> {
+                if (bridge != null) bridge.action("toggle_theme", selectedDeviceId());
             },
             keyCode -> {
                 if (bridge != null) { bridge.key(keyCode, 0); bridge.key(keyCode, 1); }
@@ -195,7 +195,7 @@ public final class WorkbenchFrame extends JFrame {
         );
         leftRail.addAction("icons/keyboard.svg", "Keymap", () -> Overlays.showShortcuts(this));
 
-        deviceToggle = rightRail.addToggle("icons/smartphone.svg", "Running Devices", true, this::toggleDeviceStage);
+        deviceToggle = rightRail.addToggle("icons/smartphone.svg", "Device Preview", true, this::toggleDeviceStage);
 
         // One owner for column and row sizes keeps the center editor and console aligned.
         workbenchGrid = new WorkbenchGrid(explorerIsland, editorIsland, consoleIsland, deviceStageIsland);

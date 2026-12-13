@@ -31,7 +31,7 @@ public final class ReactNativeConfigurationType extends ConfigurationTypeBase im
 
     public ReactNativeConfigurationType() {
         super(ID, "React Native / Expo", "Run Metro Bundler, Android app, or Expo Web",
-            IconLoader.getIcon("/icons/nativecore.svg", ReactNativeConfigurationType.class));
+            IconLoader.getIcon("/icons/nativecoreRun.svg", ReactNativeConfigurationType.class));
         addFactory(new Factory(this));
     }
 
