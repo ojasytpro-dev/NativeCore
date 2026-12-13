@@ -7,6 +7,7 @@ import java.awt.geom.RoundRectangle2D;
 /** Shared rounded surface and hairline border for floating panels. */
 public class IslandCard extends JPanel {
     private static final int ARC = NativeCoreTheme.ISLAND_RADIUS * 2;
+    private boolean embeddedChrome;
 
     public IslandCard(LayoutManager layout) {
         super(layout);
@@ -14,7 +15,18 @@ public class IslandCard extends JPanel {
         setBackground(NativeCoreTheme.ISLAND);
     }
 
+    /** Disables duplicate outer rounding/border when hosted inside an IntelliJ Islands ToolWindow. */
+    public void setEmbeddedChrome(boolean embeddedChrome) {
+        this.embeddedChrome = embeddedChrome;
+        repaint();
+    }
+
+    public boolean isEmbeddedChrome() {
+        return embeddedChrome;
+    }
+
     @Override protected void paintComponent(Graphics graphics) {
+        if (embeddedChrome) return;
         Graphics2D g = (Graphics2D) graphics.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setColor(getBackground());
@@ -23,6 +35,10 @@ public class IslandCard extends JPanel {
     }
 
     @Override protected void paintChildren(Graphics graphics) {
+        if (embeddedChrome) {
+            super.paintChildren(graphics);
+            return;
+        }
         Graphics2D g = (Graphics2D) graphics.create();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         Shape originalClip = g.getClip();

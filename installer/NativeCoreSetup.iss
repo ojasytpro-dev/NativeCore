@@ -3,7 +3,7 @@
   #error StageDir is required
 #endif
 #ifndef AppVersion
-  #define AppVersion "3.0.4"
+  #define AppVersion "3.0.5"
 #endif
 #define AppIDString "NativeCore.Studio"
 #define NativeDir "plugins\ide-platform\native"

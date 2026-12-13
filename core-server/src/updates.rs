@@ -219,9 +219,9 @@ mod tests {
 
     #[test]
     fn rejects_downgrades_and_escapes() {
-        assert!(newer("3.0.10", "3.0.4").unwrap());
-        assert!(!newer("3.0.3", "3.0.4").unwrap());
-        assert!(newer("3.0.5-rc.1", "3.0.4").is_err());
+        assert!(newer("3.0.10", "3.0.5").unwrap());
+        assert!(!newer("3.0.4", "3.0.5").unwrap());
+        assert!(newer("3.0.6-rc.1", "3.0.5").is_err());
         for path in ["../file", "plugins/ide-platform/../../bad", "plugins/ide-platform/x:ads",
                      "plugins/ide-platform/NUL.txt", "plugins/ide-platform/..\\bad", "bin/nativecore-launcher.exe"] {
             assert!(!patch_path(path));

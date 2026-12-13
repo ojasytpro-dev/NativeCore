@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$PlatformPath,
     [Parameter(Mandatory=$true)][string]$PluginDirectory,
-    [string]$Version='3.0.4',
+    [string]$Version='3.0.5',
     [string]$NativeDirectory=''
 )
 $ErrorActionPreference='Stop'

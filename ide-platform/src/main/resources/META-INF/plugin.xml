@@ -36,6 +36,7 @@
         <completion.contributor language="any" order="last, before TextMateCompletionContributor, before wordCompletion"
                                 implementationClass="dev.nativecore.ide.ScriptCompletionFilter"/>
         <editorFactoryListener implementation="dev.nativecore.ide.ReactNativeEditorTools"/>
+        <iconProvider implementation="dev.nativecore.ide.ReactNativeIconProvider" order="first"/>
         <projectConfigurable groupId="tools" id="dev.nativecore.settings" displayName="React Native &amp; Expo"
                              instance="dev.nativecore.ide.ReactNativeConfigurable"/>
 

@@ -8,10 +8,10 @@ const WORKFLOW_STEPS = [
     title: 'Install NativeCore',
     body: (
       <>
-        Run <code>NativeCore-Setup-3.0.4-win64.exe</code>, then check Node.js and the Android SDK in the Launchpad.
+        Run <code>NativeCore-Setup-3.0.5-win64.exe</code>, then check Node.js and the Android SDK in the Launchpad.
       </>
     ),
-    cmd: '> NativeCore-Setup-3.0.4-win64.exe',
+    cmd: '> NativeCore-Setup-3.0.5-win64.exe',
     beamDelay: '0s',
   },
   {
@@ -40,26 +40,26 @@ const WORKFLOW_STEPS = [
 ];
 
 const CHANGELOG_ITEMS = [
-  'Adaptive IntelliSense and inline suggestions for React Native',
-  'Windows installer with bundled Node.js and a terminal launcher',
-  'NativeCore Dark, Vesper and One Dark themes',
-  'Verified GitHub release patches applied on restart',
+  'Floating Islands UI across NativeCore Dark, Vesper and One Dark themes',
+  'Dedicated TSX and JSX file icons with restored project icon provider',
+  'Adaptive IntelliSense and Windows installer with bundled Node.js',
+  'Verified GitHub release OTA patches applied on restart',
 ];
 
 const PLATFORMS = [
   {
     name: 'Windows 10 / 11 (x64)',
-    status: 'Available Now (v3.0.4)',
+    status: 'Available Now (v3.0.5)',
     tone: 'cobalt',
   },
   {
     name: 'Linux',
-    status: 'No v3.0.4 installer',
+    status: 'No v3.0.5 installer',
     tone: 'neutral',
   },
   {
     name: 'macOS',
-    status: 'No v3.0.4 installer',
+    status: 'No v3.0.5 installer',
     tone: 'neutral',
   },
 ];
@@ -141,8 +141,8 @@ export function ReleaseRoadmap() {
       <div className="roadmap-grid">
         <div className="roadmap-col roadmap-col-notes" data-reveal data-spotlight>
           <span className="cursor-spotlight" aria-hidden="true" />
-          <span className="section-mono-eyebrow">RELEASE NOTES · v3.0.4</span>
-          <h2 id="roadmap-title">What’s New in v3.0.4</h2>
+          <span className="section-mono-eyebrow">RELEASE NOTES · v3.0.5</span>
+          <h2 id="roadmap-title">What’s New in v3.0.5</h2>
           <ul className="roadmap-changelog">
             {CHANGELOG_ITEMS.map((entry) => (
               <li key={entry}>{entry}</li>

@@ -26,6 +26,7 @@ public final class DeviceToolWindowFactory implements ToolWindowFactory, DumbAwa
             key -> session.engine().thenAccept(bridge -> { bridge.key(key, 0); bridge.key(key, 1); }),
             (action, x, y) -> session.engine().thenAccept(bridge -> bridge.touch(action, x, y)),
             telemetry -> { });
+        panel.setEmbeddedChrome(true);
         if (project.getBasePath() != null) {
             panel.configureProjectActions(java.nio.file.Path.of(project.getBasePath()), session::openDeepLink);
         }
@@ -40,7 +41,7 @@ public final class DeviceToolWindowFactory implements ToolWindowFactory, DumbAwa
                 editor.getScrollingModel().scrollToCaret(ScrollType.CENTER);
             }
         });
-        var content = ContentFactory.getInstance().createContent(panel, toolWindow.getStripeTitle(), false);
+        var content = ContentFactory.getInstance().createContent(panel, "", false);
         content.setDisposer(() -> panel.setWorkbenchActive(false));
         toolWindow.getContentManager().addContent(content);
         session.attachDevices(panel);

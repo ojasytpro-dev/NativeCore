@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.nativecore"
-version = providers.gradleProperty("nativecore.version").getOrElse("3.0.4")
+version = providers.gradleProperty("nativecore.version").getOrElse("3.0.5")
 
 java {
     sourceCompatibility = JavaVersion.VERSION_21

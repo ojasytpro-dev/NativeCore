@@ -297,10 +297,48 @@ public final class DeviceStageIsland extends IslandCard {
         setStatus(StageState.OFFLINE, "Offline");
     }
 
+    private static Color themeColor(String key, Color fallback) {
+        Color color = UIManager.getColor(key);
+        return color != null ? color : fallback;
+    }
+
+    private Color stageSurface() {
+        return isEmbeddedChrome() ? themeColor("ToolWindow.background", NativeCoreTheme.ISLAND) : NativeCoreTheme.ISLAND;
+    }
+
+    private static Color stageAccent() {
+        return themeColor("Link.activeForeground", NativeCoreTheme.ACCENT);
+    }
+
+    private static Color stageDivider() {
+        Color c = themeColor("Separator.foreground", NativeCoreTheme.HAIRLINE);
+        return new Color(c.getRed(), c.getGreen(), c.getBlue(), 110);
+    }
+
+    private static Color stageHover() {
+        return themeColor("ActionButton.hoverBackground", NativeCoreTheme.ELEVATED_HOVER);
+    }
+
+    private static Color stageText() {
+        return themeColor("Label.foreground", NativeCoreTheme.TEXT);
+    }
+
+    private static Color stageMuted() {
+        return themeColor("Label.infoForeground", NativeCoreTheme.MUTED);
+    }
+
+    private static Color stageTabActive() {
+        return themeColor("EditorTabs.underlinedTabBackground", NativeCoreTheme.TAB_ACTIVE_BG);
+    }
+
     private static JComponent hairlineDivider() {
-        JPanel p = new JPanel();
-        p.setOpaque(true);
-        p.setBackground(NativeCoreTheme.HAIRLINE);
+        JPanel p = new JPanel() {
+            @Override protected void paintComponent(Graphics g) {
+                g.setColor(stageDivider());
+                g.fillRect(0, 0, getWidth(), getHeight());
+            }
+        };
+        p.setOpaque(false);
         p.setPreferredSize(new Dimension(1, 1));
         return p;
     }
@@ -309,10 +347,14 @@ public final class DeviceStageIsland extends IslandCard {
         JPanel wrap = new JPanel(new GridBagLayout());
         wrap.setOpaque(false);
         wrap.setPreferredSize(new Dimension(7, 22));
-        JPanel line = new JPanel();
-        line.setOpaque(true);
-        line.setBackground(NativeCoreTheme.HAIRLINE);
-        line.setPreferredSize(new Dimension(1, 14));
+        JPanel line = new JPanel() {
+            @Override protected void paintComponent(Graphics g) {
+                g.setColor(stageDivider());
+                g.fillRect(0, 0, getWidth(), getHeight());
+            }
+        };
+        line.setOpaque(false);
+        line.setPreferredSize(new Dimension(1, 12));
         wrap.add(line);
         return wrap;
     }
@@ -427,24 +469,28 @@ public final class DeviceStageIsland extends IslandCard {
     private JComponent buildDeviceTabChip(String title, boolean active, Color statusBadge, Runnable onClick, Runnable onClose) {
         JPanel chip = new JPanel(new BorderLayout(6, 0)) {
             @Override protected void paintComponent(Graphics g0) {
+                if (!active) return;
                 Graphics2D g = (Graphics2D) g0.create();
-                if (active) {
-                    g.setColor(NativeCoreTheme.TAB_ACTIVE_BG != null ? NativeCoreTheme.TAB_ACTIVE_BG : NativeCoreTheme.ISLAND);
-                    g.fillRect(0, 0, getWidth(), getHeight());
-                    g.setColor(NativeCoreTheme.ACCENT);
-                    g.fillRect(0, getHeight() - 2, getWidth(), 2);
-                }
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                Color bg = stageTabActive();
+                if (bg == null) bg = stageSurface();
+                g.setColor(bg);
+                g.fillRoundRect(4, 3, getWidth() - 8, getHeight() - 6, 8, 8);
+                Color border = themeColor("EditorTabs.underlinedBorderColor", stageDivider());
+                g.setColor(new Color(border.getRed(), border.getGreen(), border.getBlue(), 140));
+                g.setStroke(new BasicStroke(1f));
+                g.drawRoundRect(4, 3, getWidth() - 9, getHeight() - 7, 8, 8);
                 g.dispose();
             }
         };
         chip.setOpaque(false);
-        chip.setBorder(new EmptyBorder(0, 10, 0, 8));
-        chip.setPreferredSize(new Dimension(Math.min(220, Math.max(116, title.length() * 7 + 58)), 29));
+        chip.setBorder(new EmptyBorder(0, 12, 0, 10));
+        chip.setPreferredSize(new Dimension(Math.min(220, Math.max(120, title.length() * 7 + 62)), 30));
         chip.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
         JComponent devIcon = new JComponent() {
             private final Icon phone = NativeCoreTheme.svg("icons/smartphone.svg", 14,
-                active ? NativeCoreTheme.TEXT : NativeCoreTheme.ICON_DEFAULT);
+                active ? stageText() : NativeCoreTheme.ICON_DEFAULT);
             { setPreferredSize(new Dimension(16, 16)); }
             @Override protected void paintComponent(Graphics g0) {
                 int y = (getHeight() - 14) / 2;
@@ -452,7 +498,7 @@ public final class DeviceStageIsland extends IslandCard {
                 if (statusBadge != null) {
                     Graphics2D g = (Graphics2D) g0.create();
                     g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g.setColor(NativeCoreTheme.ISLAND);
+                    g.setColor(stageSurface());
                     g.fillOval(9, y + 8, 7, 7);
                     g.setColor(statusBadge);
                     g.fillOval(10, y + 9, 5, 5);
@@ -462,8 +508,8 @@ public final class DeviceStageIsland extends IslandCard {
         };
 
         JLabel titleLbl = new JLabel(title);
-        titleLbl.setFont((active ? NativeCoreTheme.UI : NativeCoreTheme.UI).deriveFont(12f));
-        titleLbl.setForeground(active ? NativeCoreTheme.TEXT : NativeCoreTheme.MUTED);
+        titleLbl.setFont(NativeCoreTheme.UI.deriveFont(12f));
+        titleLbl.setForeground(active ? stageText() : stageMuted());
 
         JButton closeTabBtn = new JButton() {
             @Override protected void paintComponent(Graphics g0) {
@@ -472,10 +518,10 @@ public final class DeviceStageIsland extends IslandCard {
                 int cx = getWidth() / 2;
                 int cy = getHeight() / 2;
                 if (getModel().isRollover()) {
-                    g.setColor(NativeCoreTheme.ELEVATED_HOVER);
-                    g.fillRoundRect(1, 1, getWidth() - 2, getHeight() - 2, 4, 4);
+                    g.setColor(stageHover());
+                    g.fillRoundRect(1, 1, getWidth() - 2, getHeight() - 2, 5, 5);
                 }
-                g.setColor(getModel().isRollover() ? Color.WHITE : NativeCoreTheme.MUTED);
+                g.setColor(getModel().isRollover() ? stageText() : stageMuted());
                 g.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.drawLine(cx - 3, cy - 3, cx + 3, cy + 3);
                 g.drawLine(cx + 3, cy - 3, cx - 3, cy + 3);
@@ -1416,17 +1462,17 @@ public final class DeviceStageIsland extends IslandCard {
             String label = Math.max(5, Math.round(lastSkinScale * 100.0)) + "%";
             g.setFont(NativeCoreTheme.UI.deriveFont(11f));
             FontMetrics fm = g.getFontMetrics();
-            int bw = fm.stringWidth(label) + 12;
+            int bw = fm.stringWidth(label) + 14;
             int bh = 22;
             int bx = getWidth() - bw - 12;
             int by = getHeight() - bh - 12;
-            g.setColor(NativeCoreTheme.ISLAND);
-            g.fillRoundRect(bx, by, bw, bh, 6, 6);
-            g.setColor(NativeCoreTheme.HAIRLINE);
+            g.setColor(stageSurface());
+            g.fillRoundRect(bx, by, bw, bh, 8, 8);
+            g.setColor(stageDivider());
             g.setStroke(new BasicStroke(1f));
-            g.drawRoundRect(bx, by, bw, bh, 6, 6);
-            g.setColor(NativeCoreTheme.META_GRAY);
-            g.drawString(label, bx + 6, by + 15);
+            g.drawRoundRect(bx, by, bw, bh, 8, 8);
+            g.setColor(stageMuted());
+            g.drawString(label, bx + 7, by + 15);
         }
 
         private void drawInspectBoxOverlay(Graphics2D g, RnCodeIntel.InspectedNode node) {
@@ -1546,45 +1592,53 @@ public final class DeviceStageIsland extends IslandCard {
             String fitSecondary = fitText(fm2, secondary, availTextW);
             g.drawString(fitSecondary, cx - fm2.stringWidth(fitSecondary) / 2, cy + 12);
 
-            g.setFont(NativeCoreTheme.UI.deriveFont(12f));
+            g.setFont(NativeCoreTheme.UI.deriveFont(11.5f));
             FontMetrics fmLink = g.getFontMetrics();
             int w1 = fmLink.stringWidth(link1);
             int w2 = fmLink.stringWidth(link2);
-            int gap = 14;
-            int totalW = w1 + gap + w2;
+            int padX = 12;
+            int pillH = 26;
+            int p1W = w1 + padX * 2;
+            int p2W = w2 + padX * 2;
+            int gap = 8;
+            int totalW = p1W + gap + p2W;
+            Color accent = stageAccent();
             if (totalW > availTextW) {
-                int x1 = cx - w1 / 2;
-                int x2 = cx - w2 / 2;
-                int y1 = cy + 34;
-                int y2 = cy + 54;
-                g.setColor(Color.decode("#548AF7"));
-                g.drawString(link1, x1, y1);
-                if (connectLinkHovered) g.drawLine(x1, y1 + 2, x1 + w1, y1 + 2);
-                connectLinkBounds = new Rectangle(x1 - 6, y1 - fmLink.getAscent() - 2, w1 + 12, fmLink.getHeight() + 6);
-
-                g.setColor(NativeCoreTheme.MUTED);
-                g.drawString(link2, x2, y2);
-                if (demoLinkHovered) g.drawLine(x2, y2 + 2, x2 + w2, y2 + 2);
-                demoLinkBounds = new Rectangle(x2 - 6, y2 - fmLink.getAscent() - 2, w2 + 12, fmLink.getHeight() + 6);
+                int x1 = cx - p1W / 2;
+                int x2 = cx - p2W / 2;
+                int y1 = cy + 26;
+                int y2 = cy + 58;
+                connectLinkBounds = drawIdlePill(g, fmLink, link1, x1, y1, p1W, pillH, accent, true, connectLinkHovered);
+                demoLinkBounds = drawIdlePill(g, fmLink, link2, x2, y2, p2W, pillH, stageMuted(), false, demoLinkHovered);
             } else {
                 int x1 = cx - totalW / 2;
-                int x2 = x1 + w1 + gap;
-                int ly = cy + 36;
-                g.setColor(Color.decode("#548AF7"));
-                g.drawString(link1, x1, ly);
-                if (connectLinkHovered) g.drawLine(x1, ly + 2, x1 + w1, ly + 2);
-                connectLinkBounds = new Rectangle(x1 - 6, ly - fmLink.getAscent() - 2, w1 + 12, fmLink.getHeight() + 6);
-
-                g.setColor(NativeCoreTheme.MUTED);
-                g.drawString(link2, x2, ly);
-                if (demoLinkHovered) g.drawLine(x2, ly + 2, x2 + w2, ly + 2);
-                demoLinkBounds = new Rectangle(x2 - 6, ly - fmLink.getAscent() - 2, w2 + 12, fmLink.getHeight() + 6);
+                int x2 = x1 + p1W + gap;
+                int py = cy + 28;
+                connectLinkBounds = drawIdlePill(g, fmLink, link1, x1, py, p1W, pillH, accent, true, connectLinkHovered);
+                demoLinkBounds = drawIdlePill(g, fmLink, link2, x2, py, p2W, pillH, stageMuted(), false, demoLinkHovered);
             }
 
             g.setClip(prevClip);
             if (hasSkinFrame && deviceSkin.maskImage() != null) {
                 g.drawImage(deviceSkin.maskImage(), screenBounds.x, screenBounds.y, screenBounds.width, screenBounds.height, null);
             }
+        }
+
+        private static Rectangle drawIdlePill(Graphics2D g, FontMetrics fm, String label,
+                int x, int y, int w, int h, Color fg, boolean primary, boolean hovered) {
+            int bgAlpha = primary ? (hovered ? 52 : 34) : (hovered ? 32 : 18);
+            int borderAlpha = primary ? (hovered ? 170 : 110) : (hovered ? 95 : 55);
+            Color base = primary ? fg : Color.WHITE;
+            g.setColor(new Color(base.getRed(), base.getGreen(), base.getBlue(), bgAlpha));
+            g.fillRoundRect(x, y, w, h, 10, 10);
+            g.setColor(new Color(base.getRed(), base.getGreen(), base.getBlue(), borderAlpha));
+            g.setStroke(new BasicStroke(1f));
+            g.drawRoundRect(x, y, w - 1, h - 1, 10, 10);
+            g.setColor(hovered && !primary ? stageText() : fg);
+            int tx = x + (w - fm.stringWidth(label)) / 2;
+            int ty = y + (h - fm.getHeight()) / 2 + fm.getAscent();
+            g.drawString(label, tx, ty);
+            return new Rectangle(x, y, w, h);
         }
 
         private static String fitText(FontMetrics fm, String text, int maxW) {
