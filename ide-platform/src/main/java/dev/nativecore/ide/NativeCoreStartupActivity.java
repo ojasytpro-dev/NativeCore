@@ -202,6 +202,10 @@ public final class NativeCoreStartupActivity implements StartupActivity.DumbAwar
                 actions.unregisterAction(clutter);
             }
         }
+        AnAction builtInUpdate = actions.getAction("CheckForUpdate");
+        if (builtInUpdate != null && !(builtInUpdate instanceof NativeCoreActions.CheckForUpdates)) {
+            actions.replaceAction("CheckForUpdate", new NativeCoreActions.CheckForUpdates());
+        }
     }
 
     private static boolean isAdOrPromoClass(String className) {

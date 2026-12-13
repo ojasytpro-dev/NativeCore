@@ -122,6 +122,10 @@
         <action id="NativeCore.Help" class="dev.nativecore.ide.NativeCoreActions$Help" text="NativeCore Documentation">
             <add-to-group group-id="HelpMenu" anchor="first"/>
         </action>
+        <action id="NativeCore.CheckForUpdates" class="dev.nativecore.ide.NativeCoreActions$CheckForUpdates"
+                text="Check for Updates..." description="Check GitHub Releases for NativeCore updates">
+            <add-to-group group-id="HelpMenu" anchor="last"/>
+        </action>
 
         <action id="NativeCore.StartMetro" class="dev.nativecore.ide.NativeCoreActions$StartMetro"
                 icon="icons/play.svg" text="Start Metro Bundler" description="Start Metro bundler on port 8081"/>

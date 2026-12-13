@@ -91,6 +91,13 @@ public final class NativeCoreActions {
         }
     }
 
+    public static final class CheckForUpdates extends DumbAwareAction {
+        @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
+        @Override public void actionPerformed(@NotNull AnActionEvent event) {
+            NativeCoreUpdates.checkNow(event.getProject(), true);
+        }
+    }
+
     public static final class ConnectMetro extends ProjectAction {
         @Override public void actionPerformed(@NotNull AnActionEvent event) {
             var project = event.getProject();

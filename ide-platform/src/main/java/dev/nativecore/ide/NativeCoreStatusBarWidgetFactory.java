@@ -76,6 +76,8 @@ public final class NativeCoreStatusBarWidgetFactory implements StatusBarWidgetFa
         @Override public @NotNull String getText() {
             String update = NativeCoreUpdates.getReady();
             if (update != null) return update;
+            String downloading = NativeCoreUpdates.getDownloading();
+            if (downloading != null) return "Downloading update v" + downloading + "…";
             var session = NativeCoreProjectService.get(project);
             var current = session.metroStatus();
             if (!session.engineStarted()) return session.statusBarText();
@@ -91,7 +93,9 @@ public final class NativeCoreStatusBarWidgetFactory implements StatusBarWidgetFa
 
         @Override
         public @Nullable String getTooltipText() {
-            return NativeCoreUpdates.getReady() == null ? "Toggle Metro logs" : "Restart NativeCore to apply update";
+            if (NativeCoreUpdates.getReady() != null) return "Restart NativeCore to apply update";
+            if (NativeCoreUpdates.getDownloading() != null) return "Downloading NativeCore OTA update in background";
+            return "Toggle Metro logs";
         }
 
         @Override

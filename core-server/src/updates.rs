@@ -39,11 +39,14 @@ async fn fetch(client: &reqwest::Client, url: &str, max: u64, mut out: impl Writ
 }
 
 async fn check_for_updates(client: &reqwest::Client, repo: &str) -> Result<Option<Manifest>> {
-    let base = format!("https://github.com/{repo}/releases");
+    check_for_updates_from(client, &format!("https://github.com/{repo}/releases"), env!("CARGO_PKG_VERSION")).await
+}
+
+async fn check_for_updates_from(client: &reqwest::Client, base: &str, current: &str) -> Result<Option<Manifest>> {
     let mut bytes = Vec::new();
     fetch(client, &format!("{base}/latest/download/latest.json"), 65536, &mut bytes).await?;
     let m: Manifest = serde_json::from_slice(&bytes).map_err(error)?;
-    if !newer(&m.version, env!("CARGO_PKG_VERSION"))? {
+    if !newer(&m.version, current)? {
         return Ok(None);
     }
     let v = &m.version;
@@ -143,6 +146,9 @@ fn prepare(base: &Path, archive: fs::File, version: &str) -> Result<()> {
         }
     }
     fs::write(target.join(".ready"), version).map_err(error)?;
+    if pending.exists() {
+        fs::remove_dir_all(&pending).map_err(error)?;
+    }
     fs::rename(target, pending).map_err(error)?;
     Ok(())
 }
@@ -165,9 +171,14 @@ pub async fn run() -> Result<()> {
         root.ancestors().nth(2).ok_or("Invalid update location")?
     } else { root };
     if !base.join("bin/nativecore-launcher.exe").is_file() { return Ok(()); }
-    if let Ok(v) = fs::read_to_string(base.join("staged-update/.ready")) {
-        if newer(&v, env!("CARGO_PKG_VERSION"))? { println!("ready {v}"); }
-        return Ok(());
+    let pending = base.join("staged-update");
+    if let Ok(v) = fs::read_to_string(pending.join(".ready")) {
+        if newer(&v, env!("CARGO_PKG_VERSION")).unwrap_or(false)
+            && pending.join("bin/nativecore64.exe").is_file() {
+            println!("ready {v}");
+            return Ok(());
+        }
+        let _ = fs::remove_dir_all(&pending);
     }
     let repo = fs::read_to_string(base.join("bin/repository.txt")).map_err(error)?;
     let client = reqwest::Client::builder().https_only(true).connect_timeout(Duration::from_secs(10))
@@ -227,5 +238,93 @@ mod tests {
             assert!(!patch_path(path));
         }
         assert!(patch_path("plugins/ide-platform/native/core-server.exe"));
+    }
+
+    #[tokio::test]
+    async fn test_ota_check_download_and_stage() {
+        use axum::{Router, routing::get};
+        use std::io::Cursor;
+        use zip::write::SimpleFileOptions;
+
+        let version = "99.0.0";
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut buf);
+            let opts = SimpleFileOptions::default();
+            let info = serde_json::json!({
+                "name": "NativeCore",
+                "version": version,
+                "buildNumber": "252.28238.7"
+            })
+            .to_string();
+            for (path, body) in [
+                ("product-info.json", info.as_bytes()),
+                ("lib/app.jar", b"app-new"),
+                ("plugins/ide-platform/lib/NativeCore-99.0.0.jar", b"nc-new"),
+                ("plugins/ide-platform/lib/ide-platform-99.0.0.jar", b"ide-new"),
+                ("plugins/ide-platform/native/core-server.exe", b"cs-new"),
+                ("plugins/ide-platform/native/nativecore-engine.exe", b"eng-new"),
+                ("plugins/ide-platform/native/models/rn_intellisense.onnx", b"onnx"),
+                ("plugins/ide-platform/native/models/rn_vocab.json", b"{}"),
+                ("plugins/lsp4ij/lib/lsp4ij.jar", b"lsp-new"),
+            ] {
+                zw.start_file(path, opts).unwrap();
+                zw.write_all(body).unwrap();
+            }
+            zw.finish().unwrap();
+        }
+        let zip_bytes = buf.into_inner();
+        let sha256 = format!("{:x}", Sha256::digest(&zip_bytes));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://{addr}");
+        let manifest_json = serde_json::json!({
+            "version": version,
+            "patch_url": format!("{base_url}/download/v{version}/NativeCore-patch-{version}-win64.zip"),
+            "patch_sha256": sha256
+        })
+        .to_string();
+        let zip_arc = std::sync::Arc::new(zip_bytes);
+        let app = Router::new()
+            .route("/latest/download/latest.json", get(move || {
+                let body = manifest_json.clone();
+                async move { body }
+            }))
+            .route(&format!("/download/v{version}/NativeCore-patch-{version}-win64.zip"), get(move || {
+                let body = zip_arc.clone();
+                async move { (*body).clone() }
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+
+        let fixture = tempfile::tempdir().unwrap();
+        let install = fixture.path();
+        fs::write(
+            install.join("product-info.json"),
+            r#"{"name":"NativeCore","version":"3.0.6","buildNumber":"252.28238.7"}"#,
+        )
+        .unwrap();
+        fs::create_dir_all(install.join("bin")).unwrap();
+        fs::write(install.join("bin/nativecore64.exe"), b"unchanged-launcher").unwrap();
+        fs::create_dir_all(install.join("plugins/ide-platform/lib")).unwrap();
+        fs::write(install.join("plugins/ide-platform/lib/old.jar"), b"old-jar").unwrap();
+        // Pre-populate a stale incomplete staged-update to verify self-healing replacement.
+        fs::create_dir_all(install.join("staged-update")).unwrap();
+        fs::write(install.join("staged-update/stale"), b"leftover").unwrap();
+
+        let client = reqwest::Client::new();
+        let manifest = check_for_updates_from(&client, &base_url, "3.0.6").await.unwrap().expect("update available");
+        assert_eq!(manifest.version, version);
+        download_update(&client, install, manifest).await.unwrap();
+
+        let staged = install.join("staged-update");
+        assert_eq!(fs::read_to_string(staged.join(".ready")).unwrap(), version);
+        assert_eq!(fs::read(staged.join("bin/nativecore64.exe")).unwrap(), b"unchanged-launcher");
+        assert_eq!(fs::read(staged.join("plugins/ide-platform/lib/ide-platform-99.0.0.jar")).unwrap(), b"ide-new");
+        assert!(!staged.join("plugins/ide-platform/lib/old.jar").exists());
+        assert!(!staged.join("stale").exists());
+        assert!(install.join("plugins/ide-platform/lib/old.jar").is_file());
+
+        server.abort();
     }
 }
