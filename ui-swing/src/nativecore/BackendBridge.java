@@ -16,7 +16,12 @@ import java.util.function.Consumer;
 /** Public UI boundary for the existing authenticated Rust process and JNI video bridge. */
 public final class BackendBridge {
     public record Workspace(Path path, String branch) { }
-    public record Device(String id, String name, String kind) {
+    public record Device(String id, String name, String kind, String avdName) {
+        public Device(String id, String name, String kind) { this(id, name, kind, ""); }
+        public String label(List<AvdInfo> avds) {
+            return avds.stream().filter(a -> a.matches(this)).findFirst()
+                .map(AvdInfo::label).orElse(avdName.isBlank() ? name : avdName);
+        }
         @Override public String toString() { return name + (kind.isBlank() ? "" : "  ·  " + kind); }
     }
     public record SdkStatus(String sdkRoot, String adb, String emulator, String avdmanager, String avdHome, boolean ready) { }
@@ -27,7 +32,17 @@ public final class BackendBridge {
         String device, String resolution, int ramMb, boolean playStore,
         String runningSerial, int grpcPort, String state,
         String skinName, String skinPath
-    ) { }
+    ) {
+        public String label() {
+            String display = displayName.isBlank() ? name : displayName;
+            return apiText.isBlank() || display.endsWith("API " + apiText) ? display : display + " API " + apiText;
+        }
+        public boolean matches(Device device) {
+            // EmulatorController can advertise a display name while ADB uses the AVD ID.
+            if (!runningSerial.isBlank()) return runningSerial.equals(device.id());
+            return !device.avdName().isBlank() && name.equals(device.avdName().replace(' ', '_'));
+        }
+    }
     public record DeviceSkin(
         String skinPath,
         int outerW, int outerH,
@@ -147,7 +162,7 @@ public final class BackendBridge {
             List<Device> devices = new ArrayList<>();
             for (DeviceInfo d : NativeEngine.listDevices()) {
                 if ("device".equals(d.state()) || d.state().isEmpty()) {
-                    devices.add(new Device(d.id(), d.name(), d.kind()));
+                    devices.add(new Device(d.id(), d.name(), d.kind(), d.avdName()));
                 }
             }
             return devices;
@@ -347,6 +362,8 @@ public final class BackendBridge {
                             if (generation == deviceGeneration.get()) video.reportStatus("Error: " + message);
                         });
                         grpc = client;
+                        api.post("/rn/action", Map.of("action", "wheel_support", "serial", serial))
+                            .thenAccept(reply -> client.setWheelSupported(Json.bool(Json.object(reply).get("wheel"))));
                         if (closing || generation != deviceGeneration.get()) throw new java.util.concurrent.CancellationException();
                         client.start().get(12, java.util.concurrent.TimeUnit.SECONDS);
                         return;
@@ -400,6 +417,10 @@ public final class BackendBridge {
             api.post("/stream/stop", Map.of()).join();
         }
         h264Session = false;
+    }
+    public boolean wheel(double x, double y, double rotation) {
+        EmulatorGrpcClient client = grpc;
+        return client != null && client.wheel(x, y, rotation);
     }
     public void touch(int action, int x, int y) {
         EmulatorGrpcClient client = grpc;

@@ -52,6 +52,7 @@ final class NativeEngine {
     private volatile ScheduledFuture<?> pollTask;
     private ByteBuffer pixels;
     private long lastSequence;
+    private long presented;
     private final java.util.concurrent.atomic.AtomicReference<PendingFrame> pendingFrame = new java.util.concurrent.atomic.AtomicReference<>();
     private final java.util.concurrent.atomic.AtomicBoolean deliveryQueued = new java.util.concurrent.atomic.AtomicBoolean();
     private record PendingFrame(BufferedImage image, String status) { }
@@ -71,7 +72,7 @@ final class NativeEngine {
 
     private void ensurePolling(int intervalMs) {
         if (LOADED && pollTask == null) {
-            pollTask = worker.scheduleAtFixedRate(this::pollFrame, 0, intervalMs, TimeUnit.MILLISECONDS);
+            pollTask = worker.scheduleWithFixedDelay(this::pollFrame, 0, intervalMs, TimeUnit.MILLISECONDS);
         }
     }
 
@@ -97,7 +98,7 @@ final class NativeEngine {
             firstFrame = new CompletableFuture<>();
             lastStatus = "";
             nStart(config == null ? 0 : config.port(), config == null ? "" : config.token());
-            lastSequence = 0;
+            lastSequence = presented = 0;
             running = true;
         }, worker);
     }
@@ -117,7 +118,7 @@ final class NativeEngine {
             firstFrame = new CompletableFuture<>();
             lastStatus = "";
             nStartExternal();
-            lastSequence = 0;
+            lastSequence = presented = 0;
             running = true;
         }, worker);
     }
@@ -182,12 +183,15 @@ final class NativeEngine {
         if (metadata == 0 || width < 1 || height < 1 ||
             width > 2560 || height > 2560 || (long) width * height * 4 > MAX_BYTES) return;
         boolean newFrame = sequence != lastSequence;
-        if (newFrame || redraw) nBlitHwnd();
+        if (newFrame || redraw) {
+            boolean drawn = nBlitHwnd();
+            if (newFrame && drawn) presented++;
+        }
         if (!newFrame) return;
         lastSequence = sequence;
         firstFrame.complete(null);
         if (frameInfoReceiver != null) {
-            pendingInfo.set(new FrameInfo(width, height, sequence, status));
+            pendingInfo.set(new FrameInfo(width, height, presented, status));
             if (infoQueued.compareAndSet(false, true)) SwingUtilities.invokeLater(() -> {
                 infoQueued.set(false);
                 FrameInfo latest = pendingInfo.getAndSet(null);
@@ -239,9 +243,10 @@ final class NativeEngine {
     private static native void nDevMenu();
     private static native long nAttachCanvas(java.awt.Canvas canvas);
     private static native void nDetachCanvas();
-    private static native void nBlitHwnd();
+    private static native boolean nBlitHwnd();
     private static native String nSdkStatusJson();
     private static native String nListDevicesJson();
+    static native String nListProfilesJson();
     private static native String nListAvdsJson();
     private static native String nListSystemImagesJson();
     private static native String nLaunchAvdJson(String name, boolean coldBoot, boolean docked);

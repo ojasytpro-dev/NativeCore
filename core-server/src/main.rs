@@ -653,6 +653,24 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
             }
             return ok();
         }
+        "wheel_support" => {
+            // Some touch-only emulators accept gRPC wheel events but silently discard them.
+            let devices = android::args(serial, &["shell", "getevent", "-lp"]).await?;
+            let wheel = String::from_utf8_lossy(&devices)
+                .split_whitespace()
+                .any(|cap| cap == "REL_WHEEL");
+            return Ok(Json(json!({ "wheel": wheel })));
+        }
+        "restart_avd" => {
+            if serial.strip_prefix("emulator-").and_then(|p| p.parse::<u16>().ok()).is_none() {
+                return Err("Select a running Android emulator.".to_owned().into());
+            }
+            android::args(serial, &["reboot"]).await?
+        }
+        "device_settings" => android::args(
+            serial,
+            &["shell", "am", "start", "-a", "android.settings.SETTINGS"],
+        ).await?,
         "dev_menu" => android::args(serial, &["shell", "input", "keyevent", "82"]).await?,
         "toggle_theme" => android::toggle_night(serial).await?,
         "dark" | "light" => {

@@ -156,6 +156,8 @@ public final class WorkbenchFrame extends JFrame {
             this::launchDeepLink
         );
 
+        deviceStageIsland.configureDock(() -> runAction("restart_avd"),
+            () -> runAction("device_settings"), this::toggleDeviceStage);
         deviceStageIsland.setOnInspectLine(editorIsland::jumpToLine);
         deviceStageIsland.setOnClearCache(() -> runAction("clear_cache"));
         deviceStageIsland.setAttachSurfaceHook(c -> {
@@ -163,6 +165,7 @@ public final class WorkbenchFrame extends JFrame {
         });
         deviceStageIsland.setDetachSurfaceHook(() -> { if (bridge != null) bridge.detachCanvas(); });
         deviceStageIsland.setSurfaceRepaintHook(() -> { if (bridge != null) bridge.requestCanvasRepaint(); });
+        deviceStageIsland.setOnWheel((x, y, delta) -> bridge != null && bridge.wheel(x, y, delta));
         deviceStageIsland.setOnTextInput(text -> { if (bridge != null) bridge.text(text); });
         deviceStageIsland.setOnLaunchAvd(this::launchAvd);
         deviceStageIsland.setOnStopEmulator(serial -> {
@@ -1055,8 +1058,6 @@ public final class WorkbenchFrame extends JFrame {
                 connectSelectedDevice();
             }
         })).exceptionally(error -> null);
-        bridge.avds().thenAccept(list -> SwingUtilities.invokeLater(() -> deviceStageIsland.setAvds(list)))
-            .exceptionally(error -> null);
         bridge.detailedAvds().thenAccept(detailed -> SwingUtilities.invokeLater(() ->
             deviceStageIsland.syncDetailedAvds(bridge, detailed)))
             .exceptionally(error -> null);

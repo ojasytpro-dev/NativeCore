@@ -1,6 +1,6 @@
 [package]
 name = "core-server"
-version = "3.0.5"
+version = "3.0.6"
 default-run = "core-server"
 edition = "2024"
 

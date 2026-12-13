@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Notes = 'NativeCore for Windows with adaptive IntelliSense, bundled Node.js and restart-to-apply updates.')
+param([string]$Notes = 'NativeCore 3.0.6 discovers Android virtual devices and hardware profiles from your SDK. Device Preview adds a compact toolbar, Direct3D 11 rendering and streamed input. Restart NativeCore to apply.')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem

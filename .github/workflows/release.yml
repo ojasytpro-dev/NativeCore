@@ -102,7 +102,11 @@ jobs:
         run: ./scripts/build-installer.ps1
       - name: Build patch, checksums and manifest
         shell: pwsh
-        run: ./scripts/package-ota.ps1
+        id: ota
+        run: |
+          ./scripts/package-ota.ps1
+          $notes = (Get-Content dist/latest.json -Raw | ConvertFrom-Json).notes
+          "notes=$notes" >> $env:GITHUB_OUTPUT
       - name: Test patch extraction against an isolated installation
         shell: pwsh
         run: cargo test --locked --release --manifest-path core-server/Cargo.toml --bin core-server verify_release_patch -- --ignored
@@ -110,6 +114,7 @@ jobs:
         with:
           tag_name: ${{ steps.release.outputs.tag }}
           name: NativeCore ${{ steps.release.outputs.tag }}
+          body: ${{ steps.ota.outputs.notes }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |

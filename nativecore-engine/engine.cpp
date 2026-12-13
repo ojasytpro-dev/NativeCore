@@ -4,6 +4,7 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include "dock_renderer.hpp"
 #endif
 #include "device_manager.hpp"
 #include <jni.h>
@@ -120,6 +121,13 @@ public:
             }
         }
         if (worker.joinable()) worker.join();
+#ifdef _WIN32
+        {
+            std::lock_guard renderer(renderMutex);
+            gpu.reset();
+            failedWindow = nullptr;
+        }
+#endif
         std::lock_guard guard(frameMutex);
         frame.clear(); width = height = 0;
         state = "Idle";
@@ -237,6 +245,9 @@ public:
             decodeImageFileRgba(maskPath, mw, mh, rgba);
         }
         std::lock_guard renderer(renderMutex);
+#ifdef _WIN32
+        if (gpu) gpu->invalidateMask();
+#endif
         skinMaskRgba = std::move(rgba);
         skinMaskW = mw;
         skinMaskH = mh;
@@ -313,17 +324,67 @@ public:
 #endif
     }
 
-    void blitCurrentToHwnd() {
+#ifdef _WIN32
+    void disableGpu(HWND hwnd) {
+        gpu.reset();
+        failedWindow = hwnd;
+        pushLog("Device Preview: Direct3D unavailable, using GDI");
+    }
+#endif
+
+    bool blitCurrentToHwnd() {
 #ifdef _WIN32
         std::lock_guard renderer(renderMutex);
         HWND hwnd = reinterpret_cast<HWND>(targetHwnd.load());
-        if (!hwnd || !IsWindow(hwnd) || !IsWindowVisible(hwnd)) return;
-        int w = 0, h = 0;
-        bool updated = false;
+        if (!hwnd || !IsWindow(hwnd) || !IsWindowVisible(hwnd)) return false;
+        RECT rc{};
+        if (!GetClientRect(hwnd, &rc)) return false;
+        int cw = rc.right - rc.left;
+        int ch = rc.bottom - rc.top;
+        if (cw <= 0 || ch <= 0) return false;
+
+        if (gpu && gpu->window != hwnd) gpu.reset();
+        if (!gpu && failedWindow != hwnd) {
+            gpu = std::make_unique<DockRenderer>();
+            if (!gpu->open(hwnd)) disableGpu(hwnd);
+            else pushLog("Device Preview: Direct3D 11 hardware renderer");
+        }
+        if (gpu && !gpu->resize(cw, ch)) disableGpu(hwnd);
+        int w, h;
+        bool uploadFailed = false;
         {
             std::lock_guard guard(frameMutex);
-            if (frame.empty() || width <= 0 || height <= 0) return;
+            if (frame.empty() || width <= 0 || height <= 0) return false;
             w = width; h = height;
+            uploadFailed = gpu && !gpu->upload(frame.data(), w, h, sequence);
+        }
+        if (uploadFailed) disableGpu(hwnd);
+        const bool portrait = w <= h;
+        const bool hasMask = portrait && !skinMaskRgba.empty();
+        int dpi = int(GetDpiForWindow(hwnd));
+        int arc = portrait && skinCornerFraction > 0
+            ? int(std::lround(2 * skinCornerFraction * cw))
+            : MulDiv(32, dpi, 96);
+        // The skin mask owns the visible edge. Leave its softened transition inside the HWND clip.
+        if (hasMask && skinCornerFraction > 0) arc -= MulDiv(4, dpi, 96);
+        arc = std::clamp(arc, 0, std::min(cw, ch));
+        if (hwnd != regionHwnd || cw != regionWidth || ch != regionHeight || arc != regionArc) {
+            HRGN region = CreateRoundRectRgn(0, 0, cw + 1, ch + 1, arc, arc);
+            if (region && !SetWindowRgn(hwnd, region, FALSE)) DeleteObject(region);
+            regionHwnd = hwnd; regionWidth = cw; regionHeight = ch; regionArc = arc;
+        }
+        if (reinterpret_cast<HWND>(targetHwnd.load()) != hwnd) return false;
+        if (gpu) {
+            HRESULT result = gpu->present(hasMask ? skinMaskRgba.data() : nullptr, skinMaskW, skinMaskH);
+            if (result == S_OK) return true;
+            if (result == DXGI_ERROR_WAS_STILL_DRAWING || result == DXGI_STATUS_OCCLUDED) return false;
+            disableGpu(hwnd);
+        }
+        // GDI fallback: avoid conversion and scaling entirely on the GPU path.
+        bool updated;
+        {
+            std::lock_guard guard(frameMutex);
+            if (width != w || height != h || frame.empty()) return false;
             updated = preparedSequence != sequence;
             if (updated) {
                 bgra.resize(frame.size() + 32);
@@ -336,15 +397,6 @@ public:
                 preparedSequence = sequence;
             }
         }
-        RECT rc{};
-        if (!GetClientRect(hwnd, &rc)) return;
-        int cw = rc.right - rc.left;
-        int ch = rc.bottom - rc.top;
-        if (cw <= 0 || ch <= 0) return;
-
-        // Map the skin once per frame size. Most of the mask is transparent.
-        const bool portrait = w <= h;
-        const bool hasMask = portrait && !skinMaskRgba.empty();
         if (updated && hasMask) {
             if (w != maskFrameWidth || h != maskFrameHeight) {
                 maskPixels.clear();
@@ -370,27 +422,14 @@ public:
             }
         }
 
-        int dpi = int(GetDpiForWindow(hwnd));
-        int arc = portrait && skinCornerFraction > 0
-            ? int(std::lround(2 * skinCornerFraction * cw))
-            : MulDiv(32, dpi, 96);
-        // The skin mask owns the visible edge. Leave its softened transition inside the HWND clip.
-        if (hasMask && skinCornerFraction > 0) arc -= MulDiv(4, dpi, 96);
-        arc = std::clamp(arc, 0, std::min(cw, ch));
-        if (hwnd != regionHwnd || cw != regionWidth || ch != regionHeight || arc != regionArc) {
-            HRGN region = CreateRoundRectRgn(0, 0, cw + 1, ch + 1, arc, arc);
-            if (region && !SetWindowRgn(hwnd, region, FALSE)) DeleteObject(region);
-            regionHwnd = hwnd; regionWidth = cw; regionHeight = ch; regionArc = arc;
-        }
-        if (reinterpret_cast<HWND>(targetHwnd.load()) != hwnd) return;
         const uint8_t *displayPixels = bgra.data();
-        int bitmapWidth = w, bitmapHeight = h;
+        int bitmapWidth = w, bitmapHeight = h, rowPixels = w;
 #ifdef NATIVECORE_HAS_FFMPEG
         if ((cw != w || ch != h) && cw <= MaxHeight && ch <= MaxHeight) {
             viewportScaler = sws_getCachedContext(viewportScaler, w, h, AV_PIX_FMT_BGRA,
                 cw, ch, AV_PIX_FMT_BGRA, SWS_BILINEAR, nullptr, nullptr, nullptr);
             if (viewportScaler) {
-                // Keep the output rows aligned for swscale and pack them for the top-down DIB.
+                // Keep the output rows aligned for swscale and Windows GDI.
                 int stride = (cw * 4 + 31) & ~31;
                 scaledBgra.resize(size_t(stride) * ch + 32);
                 const uint8_t *source[] = {bgra.data(), nullptr, nullptr, nullptr};
@@ -398,12 +437,8 @@ public:
                 uint8_t *destination[] = {scaledBgra.data(), nullptr, nullptr, nullptr};
                 int destinationStrides[] = {stride, 0, 0, 0};
                 if (sws_scale(viewportScaler, source, sourceStrides, 0, h, destination, destinationStrides) == ch) {
-                    if (stride != cw * 4) {
-                        for (int row = 1; row < ch; ++row) {
-                            std::memmove(scaledBgra.data() + size_t(row) * cw * 4,
-                                scaledBgra.data() + size_t(row) * stride, size_t(cw) * 4);
-                        }
-                    }
+                    // The DIB width describes pitch. Blit just the unpadded source rectangle.
+                    rowPixels = stride / 4;
                     displayPixels = scaledBgra.data();
                     bitmapWidth = cw;
                     bitmapHeight = ch;
@@ -412,17 +447,20 @@ public:
         }
 #endif
         HDC hdc = GetDC(hwnd);
-        if (!hdc) return;
+        if (!hdc) return false;
         BITMAPINFO bmi{};
         bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = bitmapWidth;
+        bmi.bmiHeader.biWidth = rowPixels;
         bmi.bmiHeader.biHeight = -bitmapHeight; // top-down DIB
         bmi.bmiHeader.biPlanes = 1;
         bmi.bmiHeader.biBitCount = 32;
         bmi.bmiHeader.biCompression = BI_RGB;
         SetStretchBltMode(hdc, COLORONCOLOR);
-        StretchDIBits(hdc, 0, 0, cw, ch, 0, 0, bitmapWidth, bitmapHeight, displayPixels, &bmi, DIB_RGB_COLORS, SRCCOPY);
+        int rows = StretchDIBits(hdc, 0, 0, cw, ch, 0, 0, bitmapWidth, bitmapHeight, displayPixels, &bmi, DIB_RGB_COLORS, SRCCOPY);
         ReleaseDC(hwnd, hdc);
+        return rows != 0 && rows != -1;
+#else
+        return false;
 #endif
     }
 
@@ -586,6 +624,8 @@ private:
     int skinMaskW = 0, skinMaskH = 0;
     double skinCornerFraction = 0.0;
 #ifdef _WIN32
+    std::unique_ptr<DockRenderer> gpu;
+    HWND failedWindow = nullptr;
     struct MaskPixel { size_t destination; size_t source; };
     std::vector<MaskPixel> maskPixels;
     int maskFrameWidth = 0, maskFrameHeight = 0;
@@ -727,8 +767,8 @@ extern "C" JNIEXPORT jlong JNICALL Java_nativecore_NativeEngine_nAttachCanvas(JN
 extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nDetachCanvas(JNIEnv *, jclass) {
     engine.detachCanvas();
 }
-extern "C" JNIEXPORT void JNICALL Java_nativecore_NativeEngine_nBlitHwnd(JNIEnv *, jclass) {
-    engine.blitCurrentToHwnd();
+extern "C" JNIEXPORT jboolean JNICALL Java_nativecore_NativeEngine_nBlitHwnd(JNIEnv *, jclass) {
+    return engine.blitCurrentToHwnd();
 }
 extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nSdkStatusJson(JNIEnv *env, jclass) {
     ensureDeviceLogSink();
@@ -737,6 +777,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nSdkStatusJson
 extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nListDevicesJson(JNIEnv *env, jclass) {
     ensureDeviceLogSink();
     return stdToJstring(env, deviceManager.listDevicesJson());
+}
+extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nListProfilesJson(JNIEnv *env, jclass) {
+    return stdToJstring(env, deviceManager.listProfilesJson());
 }
 extern "C" JNIEXPORT jstring JNICALL Java_nativecore_NativeEngine_nListAvdsJson(JNIEnv *env, jclass) {
     ensureDeviceLogSink();

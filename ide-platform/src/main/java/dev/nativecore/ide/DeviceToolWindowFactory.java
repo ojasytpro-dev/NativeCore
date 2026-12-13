@@ -27,11 +27,16 @@ public final class DeviceToolWindowFactory implements ToolWindowFactory, DumbAwa
             (action, x, y) -> session.engine().thenAccept(bridge -> bridge.touch(action, x, y)),
             telemetry -> { });
         panel.setEmbeddedChrome(true);
+        panel.configureDock(() -> session.deviceAction("restart_avd"),
+            () -> session.deviceAction("device_settings"), () -> toolWindow.hide(null));
         if (project.getBasePath() != null) {
             panel.configureProjectActions(java.nio.file.Path.of(project.getBasePath()), session::openDeepLink);
         }
         panel.addHierarchyListener(event -> {
-            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) panel.setWorkbenchActive(panel.isShowing());
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
+                panel.setWorkbenchActive(panel.isShowing());
+                if (panel.isShowing()) session.refreshDevices();
+            }
         });
         panel.setOnInspectLine(line -> {
             var editor = FileEditorManager.getInstance(project).getSelectedTextEditor();

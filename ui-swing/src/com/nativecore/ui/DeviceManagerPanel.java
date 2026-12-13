@@ -39,9 +39,13 @@ public final class DeviceManagerPanel extends IslandCard {
         void openInRunningDevices(String serial);
     }
 
-    private sealed interface RowItem permits AvdRow, PhysicalRow {}
+    private sealed interface RowItem permits AvdRow, ConnectedRow {
+        default boolean virtual() {
+            return this instanceof AvdRow || this instanceof ConnectedRow(DeviceInfo d) && "emulator".equals(d.kind());
+        }
+    }
     private record AvdRow(AvdInfo avd) implements RowItem {}
-    private record PhysicalRow(DeviceInfo dev) implements RowItem {}
+    private record ConnectedRow(DeviceInfo dev) implements RowItem {}
 
     private final Controller controller;
     private final DeviceTableModel model = new DeviceTableModel();
@@ -341,8 +345,8 @@ public final class DeviceManagerPanel extends IslandCard {
         }
         List<DeviceInfo> devs = state.devices() == null ? List.of() : state.devices();
         for (DeviceInfo dev : devs) {
-            if (!"emulator".equalsIgnoreCase(dev.kind())) {
-                items.add(new PhysicalRow(dev));
+            if (avds.stream().noneMatch(avd -> dev.id().equals(avd.runningSerial()))) {
+                items.add(new ConnectedRow(dev));
             }
         }
         model.setRows(items);
@@ -367,7 +371,7 @@ public final class DeviceManagerPanel extends IslandCard {
             } else {
                 launchAvd(avd, false, true);
             }
-        } else if (item instanceof PhysicalRow(DeviceInfo dev)) {
+        } else if (item instanceof ConnectedRow(DeviceInfo dev)) {
             controller.openInRunningDevices(dev.id());
         }
     }
@@ -420,7 +424,7 @@ public final class DeviceManagerPanel extends IslandCard {
                 });
                 menu.add(del);
             }
-        } else if (item instanceof PhysicalRow(DeviceInfo dev)) {
+        } else if (item instanceof ConnectedRow(DeviceInfo dev)) {
             JMenuItem open = new JMenuItem("Open in Device Preview");
             open.addActionListener(e -> controller.openInRunningDevices(dev.id()));
             menu.add(open);
@@ -486,7 +490,7 @@ public final class DeviceManagerPanel extends IslandCard {
         gc.anchor = GridBagConstraints.WEST;
         gc.fill = GridBagConstraints.HORIZONTAL;
 
-        JTextField nameField = new JTextField("Pixel_10_API_36", 22);
+        JTextField nameField = new JTextField(22);
         JComboBox<SystemImageInfo> imageCombo = new JComboBox<>(cachedImages.toArray(new SystemImageInfo[0]));
         imageCombo.setRenderer(new DefaultListCellRenderer() {
             @Override
@@ -496,9 +500,17 @@ public final class DeviceManagerPanel extends IslandCard {
                 return this;
             }
         });
-        String[] profiles = {"pixel_10", "pixel_9", "pixel_8", "medium_phone", "pixel_7", "pixel_tablet"};
-        JComboBox<String> profileCombo = new JComboBox<>(profiles);
+        JComboBox<String> profileCombo = new JComboBox<>();
         profileCombo.setEditable(true);
+        profileCombo.setPrototypeDisplayValue("Android hardware profile");
+        profileCombo.setToolTipText("Leave blank for the SDK default or enter a profile ID");
+        CompletableFuture.supplyAsync(nativecore.AndroidEmulators::hardwareProfiles)
+            .thenAccept(profiles -> SwingUtilities.invokeLater(() -> {
+                if (!dialog.isDisplayable()) return;
+                Object entered = profileCombo.getEditor().getItem();
+                profileCombo.setModel(new DefaultComboBoxModel<>(profiles.toArray(String[]::new)));
+                profileCombo.setSelectedItem(entered);
+            }));
 
         gc.gridx = 0; gc.gridy = 0; gc.weightx = 0; form.add(new JLabel("AVD Name:"), gc);
         gc.gridx = 1; gc.weightx = 1; form.add(nameField, gc);
@@ -519,7 +531,7 @@ public final class DeviceManagerPanel extends IslandCard {
                 return;
             }
             SystemImageInfo img = (SystemImageInfo) imageCombo.getSelectedItem();
-            String profile = String.valueOf(profileCombo.getSelectedItem()).trim();
+            String profile = java.util.Objects.toString(profileCombo.getEditor().getItem(), "").trim();
             dialog.dispose();
             runAsyncOp("Creating AVD " + name + "...", controller.createAvd(name, img.pkg(), profile));
         });
@@ -559,8 +571,8 @@ public final class DeviceManagerPanel extends IslandCard {
             List<RowItem> copy = new ArrayList<>(rows);
             copy.sort((a, b) -> {
                 if (virtualFirst) {
-                    int ta = (a instanceof AvdRow) ? 0 : 1;
-                    int tb = (b instanceof AvdRow) ? 0 : 1;
+                    int ta = a.virtual() ? 0 : 1;
+                    int tb = b.virtual() ? 0 : 1;
                     if (ta != tb) return Integer.compare(ta, tb);
                 }
                 String sa = String.valueOf(rowSortKey(a, col));
@@ -580,10 +592,10 @@ public final class DeviceManagerPanel extends IslandCard {
                     default -> avd.displayName().isEmpty() ? avd.name() : avd.displayName();
                 };
             }
-            PhysicalRow p = (PhysicalRow) item;
+            ConnectedRow p = (ConnectedRow) item;
             return switch (col) {
                 case 1 -> "";
-                case 2 -> "Physical";
+                case 2 -> p.virtual() ? "Virtual" : "Physical";
                 default -> p.dev().name().isEmpty() ? p.dev().id() : p.dev().name();
             };
         }
@@ -602,11 +614,11 @@ public final class DeviceManagerPanel extends IslandCard {
                     default -> avd;
                 };
             }
-            PhysicalRow p = (PhysicalRow) item;
+            ConnectedRow p = (ConnectedRow) item;
             return switch (c) {
                 case 0 -> p.dev();
                 case 1 -> "-";
-                case 2 -> "Physical";
+                case 2 -> p.virtual() ? "Virtual" : "Physical";
                 default -> p.dev();
             };
         }
@@ -678,7 +690,7 @@ public final class DeviceManagerPanel extends IslandCard {
                 subLbl.setForeground(sel ? new Color(220, 225, 235) : NativeCoreTheme.DIM);
             } else if (val instanceof DeviceInfo dev) {
                 this.badgeRunning = true;
-                this.badgePhysical = true;
+                this.badgePhysical = !"emulator".equals(dev.kind());
                 nameLbl.setText(dev.name().isEmpty() ? dev.id() : dev.name());
                 nameLbl.setForeground(sel ? Color.WHITE : NativeCoreTheme.TEXT);
                 subLbl.setText(dev.id() + " | " + dev.state());

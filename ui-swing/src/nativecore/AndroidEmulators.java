@@ -19,6 +19,11 @@ public final class AndroidEmulators implements AutoCloseable {
         this.logger = logger != null ? logger : s -> {};
     }
 
+    public static List<String> hardwareProfiles() {
+        return Json.array(Json.parse(NativeEngine.nListProfilesJson())).stream()
+            .map(Json::string).distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
     public List<String> avds() throws IOException {
         List<String> names = new ArrayList<>();
         for (BackendBridge.AvdInfo info : NativeEngine.listAvds()) {

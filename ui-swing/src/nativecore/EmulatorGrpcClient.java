@@ -7,6 +7,9 @@ import com.android.emulator.control.ImageFormat;
 import com.android.emulator.control.ImageTransport;
 import com.android.emulator.control.KeyboardEvent;
 import com.android.emulator.control.Touch;
+import com.android.emulator.control.WheelEvent;
+import com.android.emulator.control.InputEvent;
+import com.android.emulator.control.MouseEvent;
 import com.android.emulator.control.TouchEvent;
 import com.google.protobuf.Empty;
 import io.grpc.Context;
@@ -159,6 +162,51 @@ final class EmulatorGrpcClient implements AutoCloseable {
         if (!closed.get()) onFailure.accept(reason);
     }
 
+    private StreamObserver<InputEvent> inputStream;
+    private volatile boolean streamUnavailable;
+    private volatile boolean wheelSupported;
+
+    void setWheelSupported(boolean supported) { wheelSupported = supported; }
+
+    // Serialize mouse and touch on one connection. Older SDKs only have unary sendTouch.
+    private final Object inputLock = new Object();
+
+    private boolean send(InputEvent event) {
+        // Never wait for receiveFrame's shared-memory copy on the Swing input path.
+        synchronized (inputLock) {
+            return sendLocked(event);
+        }
+    }
+
+    private boolean sendLocked(InputEvent event) {
+        if (closed.get() || streamUnavailable) return false;
+        if (inputStream == null) {
+            inputStream = stub.streamInputEvent(new StreamObserver<>() {
+                @Override public void onNext(Empty response) {}
+                @Override public void onError(Throwable error) { streamUnavailable = true; }
+                @Override public void onCompleted() { streamUnavailable = true; }
+            });
+        }
+        try {
+            inputStream.onNext(event);
+            return true;
+        } catch (IllegalStateException closedStream) {
+            streamUnavailable = true;
+            return false;
+        }
+    }
+
+    boolean wheel(double x, double y, double rotation) {
+        if (!wheelSupported || streamUnavailable || closed.get()) return false;
+        int w = physicalWidth, h = physicalHeight;
+        if (w < 1 || h < 1) return false;
+        if ((frameWidth > frameHeight) != (w > h)) { int swap = w; w = h; h = swap; }
+        int delta = (int) Math.round(-120 * rotation);
+        return send(InputEvent.newBuilder().setMouseEvent(MouseEvent.newBuilder()
+                .setX((int)(x * w)).setY((int)(y * h))).build())
+            && send(InputEvent.newBuilder().setWheelEvent(WheelEvent.newBuilder().setDy(delta)).build());
+    }
+
     void touch(int action, int x, int y) {
         if (frameWidth < 1 || frameHeight < 1 || closed.get()) return;
         int w = physicalWidth, h = physicalHeight;
@@ -168,7 +216,9 @@ final class EmulatorGrpcClient implements AutoCloseable {
         int py = (int) Math.clamp((long) y * h / frameHeight, 0, h - 1);
         var request = TouchEvent.newBuilder().addTouches(Touch.newBuilder()
             .setX(px).setY(py).setIdentifier(0).setPressure(action == 1 ? 0 : 1024)).build();
-        stub.withDeadlineAfter(3, TimeUnit.SECONDS).sendTouch(request, inputObserver());
+        if (!send(InputEvent.newBuilder().setTouchEvent(request).build())) {
+            stub.withDeadlineAfter(3, TimeUnit.SECONDS).sendTouch(request, inputObserver());
+        }
     }
 
     void key(int androidCode, int action) {

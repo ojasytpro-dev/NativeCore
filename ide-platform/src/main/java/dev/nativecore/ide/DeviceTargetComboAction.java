@@ -49,7 +49,7 @@ public final class DeviceTargetComboAction extends ComboBoxAction implements Dum
         if (!online.isEmpty()) {
             group.addSeparator("Connected Devices");
             for (BackendBridge.Device dev : online) {
-                group.add(new AnAction(dev.name() + " (" + dev.id() + ")", "Connect Device Preview to " + dev.id(),
+                group.add(new AnAction(dev.label(avds) + " (" + dev.id() + ")", "Connect Device Preview to " + dev.id(),
                     IconLoader.getIcon("/icons/android.svg", DeviceTargetComboAction.class)) {
                     @Override public void actionPerformed(@NotNull AnActionEvent e) {
                         session.connectSerial(dev.id());
@@ -58,10 +58,13 @@ public final class DeviceTargetComboAction extends ComboBoxAction implements Dum
             }
         }
 
-        if (!avds.isEmpty()) {
-            group.addSeparator("Virtual Devices (C++ Emulator)");
-            for (String avdName : avds) {
-                group.add(new AnAction("Launch " + avdName, "Boot emulator docked in Device Preview",
+        var stopped = avds.stream().filter(a -> online.stream().noneMatch(a::matches)).toList();
+        if (!stopped.isEmpty()) {
+            group.addSeparator("Android Virtual Devices");
+            for (var avd : stopped) {
+                String avdName = avd.name();
+                String label = avd.label();
+                group.add(new AnAction("Launch " + label + (avdName.equals(label) ? "" : " (" + avdName + ")"), "Boot emulator docked in Device Preview",
                     IconLoader.getIcon("/icons/play.svg", DeviceTargetComboAction.class)) {
                     @Override public void actionPerformed(@NotNull AnActionEvent e) {
                         session.launchAndConnectAvd(avdName);

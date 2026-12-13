@@ -41,7 +41,7 @@ public final class NativeCoreProjectService implements Disposable {
     private volatile Runnable statusBarUpdater = () -> {};
     private volatile BackendBridge.RnProjectInfo cachedProjectInfo;
     private volatile java.util.List<BackendBridge.Device> cachedDevices = java.util.List.of();
-    private volatile java.util.List<String> cachedAvds = java.util.List.of();
+    private volatile java.util.List<BackendBridge.AvdInfo> cachedAvds = java.util.List.of();
     private final javax.swing.Timer inspectTimer;
     private long inspectedRevision;
     private final javax.swing.Timer metroTimer = new javax.swing.Timer(3000, event -> checkMetro());
@@ -286,6 +286,7 @@ public final class NativeCoreProjectService implements Disposable {
             panel.setDetachSurfaceHook(bridge::detachCanvas);
             panel.setSurfaceRepaintHook(bridge::requestCanvasRepaint);
             panel.setScreenshotSource(bridge::captureDeviceFrame);
+            panel.setOnWheel(bridge::wheel);
             panel.setOnTextInput(bridge::text);
             panel.setOnClearCache(() -> run(api -> api.action("clear_cache", serial())));
             panel.setOnOpenDeviceManager(() -> {
@@ -331,12 +332,8 @@ public final class NativeCoreProjectService implements Disposable {
                 notifyStatusBar();
             })).exceptionally(error -> { error(error); return null; });
             CompletableFuture<Void> f3 = bridge.detailedAvds().thenAccept(detailed -> ui(() -> {
-                java.util.List<String> names = detailed.stream().map(BackendBridge.AvdInfo::name).toList();
-                cachedAvds = names;
-                if (devices != null) {
-                    devices.setAvds(names);
-                    devices.syncDetailedAvds(bridge, detailed);
-                }
+                cachedAvds = java.util.List.copyOf(detailed);
+                if (devices != null) devices.syncDetailedAvds(bridge, cachedAvds);
                 notifyStatusBar();
             })).exceptionally(error -> { error(error); return null; });
             CompletableFuture.allOf(f1, f2, f3).whenComplete((v, e) -> refreshInFlight.set(false));
@@ -362,7 +359,7 @@ public final class NativeCoreProjectService implements Disposable {
     }
 
     java.util.List<BackendBridge.Device> cachedDevices() { return cachedDevices; }
-    java.util.List<String> cachedAvds() { return cachedAvds; }
+    java.util.List<BackendBridge.AvdInfo> cachedAvds() { return cachedAvds; }
     void setStatusBarUpdater(Runnable updater) { this.statusBarUpdater = updater != null ? updater : () -> {}; }
     private void notifyStatusBar() { statusBarUpdater.run(); }
 
@@ -370,12 +367,12 @@ public final class NativeCoreProjectService implements Disposable {
         String id = serial();
         if (!id.isBlank()) {
             for (var d : cachedDevices) {
-                if (id.equals(d.id())) return d.name();
+                if (id.equals(d.id())) return d.label(cachedAvds);
             }
             return id;
         }
-        if (!cachedDevices.isEmpty()) return cachedDevices.get(0).name();
-        if (!cachedAvds.isEmpty()) return cachedAvds.get(0) + " (AVD)";
+        if (!cachedDevices.isEmpty()) return cachedDevices.get(0).label(cachedAvds);
+        if (!cachedAvds.isEmpty()) return cachedAvds.get(0).label() + " (AVD)";
         return "Android Device";
     }
 
@@ -384,8 +381,8 @@ public final class NativeCoreProjectService implements Disposable {
         String stack = (info == null ? ReactNativeWorkspace.of(project).isExpo() : info.expo()) ? "Expo" : "Bare RN";
         String target = serial();
         if (!target.isBlank()) target = toolbarDeviceLabel();
-        if (target.isBlank() && !cachedDevices.isEmpty()) target = cachedDevices.get(0).name();
-        if (target.isBlank()) target = cachedAvds.isEmpty() ? "No device" : cachedAvds.get(0);
+        if (target.isBlank() && !cachedDevices.isEmpty()) target = cachedDevices.get(0).label(cachedAvds);
+        if (target.isBlank()) target = cachedAvds.isEmpty() ? "No device" : cachedAvds.get(0).label();
         return stack + " · " + target;
     }
 

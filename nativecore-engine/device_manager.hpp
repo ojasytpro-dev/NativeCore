@@ -169,6 +169,21 @@ public:
         return os.str();
     }
 
+    std::string listProfilesJson() {
+        const auto manager = resolveAvdManagerPath(resolveSdkRoot());
+        if (manager.empty()) return "[]";
+        const auto result = runProcess(manager, {"list", "device", "-c"}, {}, 20000);
+        if (result.exitCode != 0) return "[]";
+        std::string json = "[";
+        for (const auto& line : splitLines(result.output)) {
+            const auto profile = trim(line);
+            if (!isValidDeviceProfile(profile)) continue;
+            if (json.size() > 1) json += ',';
+            json += jsonQuote(profile);
+        }
+        return json + "]";
+    }
+
     std::string listAvdsJson() {
         pruneDeadProcesses();
         const fs::path sdk = resolveSdkRoot();
@@ -190,10 +205,16 @@ public:
 
                     const auto rootIni = parseIniFile(p);
                     fs::path avdDir = avdHome / (name + ".avd");
-                    auto itPath = rootIni.find("path");
-                    if (itPath != rootIni.end() && !itPath->second.empty()) {
-                        fs::path candidate = utf8Path(itPath->second);
-                        if (fs::exists(candidate, ec)) avdDir = candidate;
+                    // Android Studio may move the data folder independently of its registration.
+                    for (const char* key : {"path", "path.rel"}) {
+                        const auto value = getOrEmpty(rootIni, key);
+                        if (value.empty()) continue;
+                        auto candidate = utf8Path(value);
+                        if (candidate.is_relative()) candidate = avdHome.parent_path() / candidate;
+                        if (fs::is_regular_file(candidate / "config.ini", ec)) {
+                            avdDir = candidate;
+                            break;
+                        }
                     }
 
                     AvdInfo info;
@@ -437,10 +458,12 @@ public:
             "-avd", avdName,
             "-grpc", std::to_string(grpcPort),
             "-grpc-use-token",
+            "-accel", "on",
             "-gpu", "host",
+            "-feature", "-Vulkan",
             "-no-boot-anim",
             "-no-audio",
-            "-cores", "2",
+            "-cores", std::thread::hardware_concurrency() >= 8 ? "4" : "2",
             "-memory", "2048",
             "-netfast"
         };
@@ -624,7 +647,7 @@ public:
             return opJson(false, "avdmanager not found in Android SDK cmdline-tools");
         }
 
-        std::vector<std::string> args = {"create", "avd", "-n", avdName, "-k", sysImagePkg, "-f"};
+        std::vector<std::string> args = {"create", "avd", "-n", avdName, "-k", sysImagePkg};
         if (!deviceProfile.empty()) {
             args.emplace_back("-d");
             args.emplace_back(deviceProfile);
@@ -882,21 +905,44 @@ private:
     }
 
     static fs::path resolveAvdHome() {
-        std::error_code ec;
-        if (std::string v = envVar("ANDROID_AVD_HOME"); !v.empty()) {
-            fs::path p = utf8Path(v);
-            if (fs::exists(p, ec)) return p;
+        if (auto value = envVar("ANDROID_AVD_HOME"); !value.empty()) return utf8Path(value);
+        for (const char* key : {"ANDROID_EMULATOR_HOME", "ANDROID_USER_HOME"}) {
+            if (auto value = envVar(key); !value.empty()) return utf8Path(value) / "avd";
         }
-        if (std::string v = envVar("ANDROID_EMULATOR_HOME"); !v.empty()) {
-            fs::path p = utf8Path(v) / "avd";
-            if (fs::exists(p, ec)) return p;
-        }
-        fs::path home = userHome();
-        if (!home.empty()) {
-            return home / ".android" / "avd";
-        }
-        return {};
+        auto legacy = envVar("ANDROID_SDK_HOME");
+        auto home = legacy.empty() ? userHome() : utf8Path(legacy);
+        return home.empty() ? fs::path{} : home / ".android" / "avd";
     }
+
+#ifdef _WIN32
+    // SDK versions differ in how they interpret ANDROID_USER_HOME. Pass an explicit
+    // AVD directory only to child tools, never change the IDE process environment.
+    static std::vector<wchar_t> avdEnvironment() {
+        if (!envVar("ANDROID_AVD_HOME").empty()) return {};
+        const auto home = resolveAvdHome();
+        if (home.empty()) return {};
+        auto block = GetEnvironmentStringsW();
+        if (!block) return {};
+        std::wstring entry = L"ANDROID_AVD_HOME=" + home.wstring();
+        std::vector<wchar_t> result;
+        bool inserted = false;
+        auto append = [&](const wchar_t* value) {
+            result.insert(result.end(), value, value + wcslen(value) + 1);
+        };
+        for (auto p = block; *p; p += wcslen(p) + 1) {
+            if (_wcsnicmp(p, L"ANDROID_AVD_HOME=", 17) == 0) continue;
+            if (!inserted && _wcsicmp(entry.c_str(), p) < 0) {
+                append(entry.c_str());
+                inserted = true;
+            }
+            append(p);
+        }
+        FreeEnvironmentStringsW(block);
+        if (!inserted) append(entry.c_str());
+        result.push_back(0);
+        return result;
+    }
+#endif
 
     static fs::path findOnPath(const std::string& exe) {
 #ifdef _WIN32
@@ -1528,6 +1574,9 @@ private:
         si.hStdError = outWrite;
         si.hStdInput = inRead;
 
+        const auto tool = toLower(pathUtf8(exe.stem()));
+        auto environment = (tool == "emulator" || tool == "avdmanager")
+            ? avdEnvironment() : std::vector<wchar_t>{};
         PROCESS_INFORMATION pi{};
         BOOL created = CreateProcessW(
             appName.c_str(),
@@ -1535,8 +1584,8 @@ private:
             nullptr,
             nullptr,
             TRUE,
-            CREATE_NO_WINDOW,
-            nullptr,
+            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+            environment.empty() ? nullptr : environment.data(),
             nullptr,
             &si,
             &pi
@@ -1652,6 +1701,7 @@ private:
         si.hStdOutput = outWrite;
         si.hStdError = outWrite;
 
+        auto environment = avdEnvironment();
         PROCESS_INFORMATION pi{};
         BOOL created = CreateProcessW(
             exe.wstring().c_str(),
@@ -1659,8 +1709,8 @@ private:
             nullptr,
             nullptr,
             TRUE,
-            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
-            nullptr,
+            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT,
+            environment.empty() ? nullptr : environment.data(),
             exe.parent_path().wstring().c_str(),
             &si,
             &pi

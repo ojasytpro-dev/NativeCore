@@ -1,6 +1,7 @@
 package com.nativecore.ui;
 
 import nativecore.BackendBridge.Device;
+import nativecore.BackendBridge.AvdInfo;
 import nativecore.BackendBridge.DeviceFrame;
 import javax.imageio.ImageIO;
 import javax.swing.*;
@@ -51,16 +52,15 @@ public final class DeviceStageIsland extends IslandCard {
     private final TouchHandler onTouch;
     private final Consumer<String> onTelemetry;
 
-    private final JPanel statusBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
     private final JComponent statusDot;
     private final JLabel statusLabel = new JLabel("Offline");
     private final JLabel deviceNameLabel = new JLabel("Select device");
-    private final JPanel deviceTabStrip = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-    private final JButton addDeviceTabBtn;
-    private final JButton disconnectBtn;
-    private final JButton stopEmulatorBtn;
-    private final JButton connectAdbBtn;
-    private final JButton devicePicker = new JButton();
+    private final JLabel fpsBadge = new JLabel("— FPS", SwingConstants.CENTER);
+    private final List<JButton> overflow = new ArrayList<>();
+    private final List<JButton> extras = new ArrayList<>();
+    private Runnable restart = () -> {}, settings = () -> {}, collapse = () -> {};
+    private final JButton selector;
+    private final JPopupMenu deviceMenu = new JPopupMenu();
     private final List<JButton> hwButtons = new ArrayList<>();
     private final PhoneStageCanvas canvas = new PhoneStageCanvas();
 
@@ -69,13 +69,19 @@ public final class DeviceStageIsland extends IslandCard {
     private Consumer<String> onLaunchAvd = name -> {};
     private Consumer<String> onStopEmulator = serial -> {};
     private Consumer<String> onConnectAdbTarget = target -> {};
+    @FunctionalInterface public interface WheelHandler {
+        boolean scroll(double x, double y, double rotation);
+    }
+    private WheelHandler onWheel = (x, y, rotation) -> false;
     private Consumer<String> onTextInput = text -> {};
     private Runnable repaintSurface = () -> {};
     private String selectedDeviceId;
     private String selectedAvdName;
     private nativecore.BackendBridge.SdkStatus sdkStatus;
     private nativecore.BackendBridge.DeviceSkin deviceSkin;
-    private nativecore.BackendBridge.AvdInfo activeAvd;
+    private List<AvdInfo> details = List.of();
+    private nativecore.BackendBridge skinLoader;
+    private String requestedSkin = "";
     private StageState state = StageState.OFFLINE;
     private Dimension liveSize;
     private java.util.function.Supplier<java.util.concurrent.CompletableFuture<BufferedImage>> screenshotSource;
@@ -83,7 +89,7 @@ public final class DeviceStageIsland extends IslandCard {
     private boolean adbNotFound;
     private int scanAngle;
     private final Timer scanTimer;
-    private final JPanel quickActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+
     private Path screenshotRoot;
     private String projectTitle = "NativeCore App";
     private String activeRoute = "/index";
@@ -156,60 +162,12 @@ public final class DeviceStageIsland extends IslandCard {
                 g.dispose();
             }
         };
-        statusDot.setVisible(false);
 
         this.scanTimer = new Timer(45, e -> {
             scanAngle = (scanAngle + 14) % 360;
             canvas.repaint();
             statusDot.repaint();
         });
-
-        // Row 1: Android Studio-style device tab strip ([phone+dot  Pixel 10 API 36.1  x]  +)
-        deviceTabStrip.setOpaque(false);
-        deviceTabStrip.setPreferredSize(new Dimension(1, 30));
-
-        addDeviceTabBtn = createPlusIconButton("Add Device / Launch AVD / Wireless ADB", e -> showDeviceMenu((Component) e.getSource()));
-
-        // Row 2: Android Studio-style top emulator action toolbar with hairline group separators
-        JPanel toolbarLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 2)) {
-            @Override public Dimension getPreferredSize() {
-                int parentW = getParent() != null && getParent().getWidth() > 0 ? getParent().getWidth() : getWidth();
-                int w = Math.max(180, parentW - 32);
-                int x = 2;
-                int rows = 1;
-                for (Component c : getComponents()) {
-                    if (!c.isVisible()) continue;
-                    int cw = c.getPreferredSize().width + 2;
-                    if (x + cw > w && x > 2) {
-                        rows++;
-                        x = 2 + cw;
-                    } else {
-                        x += cw;
-                    }
-                }
-                return new Dimension(w, rows * 26 + 4);
-            }
-        };
-        toolbarLeft.setOpaque(false);
-
-        JButton refreshDevicesBtn = hwIcon("icons/refresh.svg", "Refresh ADB devices and AVDs", onRefresh);
-        connectAdbBtn = hwIcon("icons/android.svg", "Connect ADB device or launch AVD", () -> {
-            if (devices.isEmpty() && selectedAvdName != null && !selectedAvdName.isBlank()) {
-                onLaunchAvd.accept(selectedAvdName);
-            } else if (!devices.isEmpty()) {
-                onConnect.run();
-            } else {
-                promptConnectAdb();
-            }
-        });
-        disconnectBtn = hwIcon("icons/unplug.svg", "Disconnect Stream", onDisconnect);
-        disconnectBtn.setVisible(false);
-        stopEmulatorBtn = hwIcon("icons/stop.svg", "Stop Emulator", () -> {
-            if (selectedDeviceId != null && selectedDeviceId.startsWith("emulator-")) {
-                onStopEmulator.accept(selectedDeviceId);
-            }
-        });
-        stopEmulatorBtn.setVisible(false);
 
         JButton powerAction = hwIcon("icons/power.svg", "Power", () -> onKeyEvent.accept(26));
         hwButtons.add(powerAction);
@@ -225,75 +183,102 @@ public final class DeviceStageIsland extends IslandCard {
         hwButtons.add(backAction);
         JButton homeAction = hwIcon("icons/home.svg", "Home", () -> onKeyEvent.accept(3));
         hwButtons.add(homeAction);
-        JButton overviewAction = hwIcon("icons/route-screen.svg", "Overview", () -> onKeyEvent.accept(187));
+        JButton overviewAction = hwIcon("icons/overview.svg", "Overview", () -> onKeyEvent.accept(187));
         hwButtons.add(overviewAction);
 
         inspectBtn = createInspectToggleButton();
         JButton devMenuBtn = hwIcon("icons/dev-menu.svg", "Open Dev Menu", onDevMenu);
         hwButtons.add(devMenuBtn);
-        JButton screenshotAction = hwIcon("icons/screenshot.svg", "Take Screenshot", this::saveScreenshot);
+        JButton screenshotAction = hwIcon("icons/dock-camera.svg", "Take Screenshot", this::saveScreenshot);
         hwButtons.add(screenshotAction);
         JButton reloadAction = hwIcon("icons/refresh.svg", "Reload JS", this::triggerReload);
         hwButtons.add(reloadAction);
 
         JButton moreBtn = createMoreMenuButton();
-        JButton managerBtn = hwIcon("icons/smartphone.svg", "Device Manager", () -> onOpenDeviceManager.run());
-
-        toolbarLeft.add(powerAction);
-        toolbarLeft.add(volUpAction);
-        toolbarLeft.add(volDownAction);
-        toolbarLeft.add(toolbarSeparator());
-        toolbarLeft.add(rotateAction);
-        toolbarLeft.add(toolbarSeparator());
-        toolbarLeft.add(backAction);
-        toolbarLeft.add(homeAction);
-        toolbarLeft.add(overviewAction);
-        toolbarLeft.add(toolbarSeparator());
-        quickActions.setOpaque(false);
-        quickActions.add(devMenuBtn);
-        quickActions.add(reloadAction);
         JButton theme = hwIcon("icons/appearance.svg", "Toggle Dark/Light Theme", onToggleTheme);
         hwButtons.add(theme);
-        quickActions.add(theme);
-        quickActions.add(screenshotAction);
-        toolbarLeft.add(quickActions);
-        toolbarLeft.add(inspectBtn);
-        toolbarLeft.add(toolbarSeparator());
-        toolbarLeft.add(refreshDevicesBtn);
-        toolbarLeft.add(moreBtn);
-
-        JPanel actionToolbar = new JPanel(new BorderLayout(0, 0));
-        actionToolbar.setOpaque(false);
-        actionToolbar.setBorder(new EmptyBorder(0, 4, 0, 6));
-        actionToolbar.add(toolbarLeft, BorderLayout.CENTER);
-        JPanel toolbarRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 2));
-        toolbarRight.setOpaque(false);
-        toolbarRight.add(managerBtn);
-        actionToolbar.add(toolbarRight, BorderLayout.EAST);
-
+        extras.addAll(List.of(reloadAction, devMenuBtn, theme, inspectBtn));
+        JButton reboot = hwIcon("icons/restart.svg", "Restart AVD", () -> {
+            if (JOptionPane.showConfirmDialog(this, "Restart the selected emulator?", "Restart AVD",
+                    JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) restart.run();
+        });
+        JButton preferences = hwIcon("icons/settings.svg", "Open Android Settings", () -> settings.run());
+        hwButtons.add(preferences);
+        JButton hide = hwIcon("icons/chevron-right.svg", "Collapse device panel", () -> collapse.run());
+        selector = hwIcon("icons/chevron-down.svg", "Select device", this::openSelector);
+        selector.setHorizontalTextPosition(SwingConstants.LEFT);
+        selector.setMargin(new Insets(0,0,0,0));
+        selector.setForeground(stageText());
+        fpsBadge.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
+        fpsBadge.setForeground(stageText());
+        fpsBadge.setOpaque(true);
+        fpsBadge.setBackground(stageHover());
+        fpsBadge.setToolTipText("Frames delivered to the dock per second");
+        List<JButton> hardware = List.of(powerAction, volUpAction, volDownAction, rotateAction,
+            backAction, homeAction, overviewAction);
+        List<JButton> tools = List.of(screenshotAction, reboot, preferences);
+        JPanel bar = new JPanel(null) {
+            @Override public Dimension getPreferredSize() { return new Dimension(0, 32); }
+            @Override public void doLayout() {
+                int width = getWidth();
+                int size = 22, step = size + 6;
+                // Keep a readable device name before exposing secondary actions.
+                int label = width >= 460 ? Math.clamp(width - 345, 114, 152)
+                    : width >= 310 ? 90 : size;
+                int x = 6;
+                statusDot.setBounds(x, 12, 7, 7);
+                x += 13;
+                String name = deviceNameLabel.getText();
+                if (label < 145 && name.contains(" API ")) name = name.substring(0, name.indexOf(" API "));
+                selector.setText(label > size ? name : "");
+                selector.setBounds(x, 5, label, size);
+                x += label + 6;
+                fpsBadge.setVisible(width >= 164);
+                if (fpsBadge.isVisible()) {
+                    fpsBadge.setBounds(x, 6, 50, 20);
+                    x += 62;
+                }
+                reboot.setEnabled(state == StageState.CONNECTED && selectedDeviceId != null
+                    && selectedDeviceId.startsWith("emulator-"));
+                int right = width - 56;
+                hide.setBounds(width - 28, 5, size, size);
+                moreBtn.setBounds(right, 5, size, size);
+                int slots = Math.max(0, (right - x - 6) / step);
+                int visibleTools = Math.min(tools.size(), Math.max(0, slots - hardware.size()));
+                overflow.clear();
+                for (JButton button : hardware) {
+                    button.setVisible(slots-- > 0);
+                    if (button.isVisible()) {
+                        button.setBounds(x, 5, size, size);
+                        x += step;
+                    } else overflow.add(button);
+                }
+                x = right - visibleTools * step;
+                for (JButton button : tools) {
+                    button.setVisible(visibleTools-- > 0);
+                    if (button.isVisible()) {
+                        button.setBounds(x, 5, size, size);
+                        x += step;
+                    } else overflow.add(button);
+                }
+            }
+        };
+        bar.setOpaque(false);
+        bar.add(statusDot);
+        bar.add(selector);
+        bar.add(fpsBadge);
+        hardware.forEach(bar::add);
+        tools.forEach(bar::add);
+        bar.add(moreBtn);
+        bar.add(hide);
         inspectorDrawer = buildInspectorDrawer();
         inspectorDrawer.setVisible(false);
 
-        JPanel topTabRow = new JPanel(new BorderLayout());
-        topTabRow.setOpaque(false);
-        topTabRow.add(deviceTabStrip, BorderLayout.CENTER);
-        topTabRow.add(hairlineDivider(), BorderLayout.SOUTH);
-
-        JPanel topActionRow = new JPanel(new BorderLayout());
-        topActionRow.setOpaque(false);
-        topActionRow.add(actionToolbar, BorderLayout.CENTER);
-        topActionRow.add(hairlineDivider(), BorderLayout.SOUTH);
-
-        JPanel chrome = new JPanel(new BorderLayout());
-        chrome.setOpaque(false);
-        chrome.add(topTabRow, BorderLayout.NORTH);
-        chrome.add(topActionRow, BorderLayout.SOUTH);
-
-        add(chrome, BorderLayout.NORTH);
+        add(bar, BorderLayout.NORTH);
         add(canvas, BorderLayout.CENTER);
         add(inspectorDrawer, BorderLayout.SOUTH);
 
-        rebuildDeviceTabs();
+        refreshSelector();
         setStatus(StageState.OFFLINE, "Offline");
     }
 
@@ -327,66 +312,6 @@ public final class DeviceStageIsland extends IslandCard {
         return themeColor("Label.infoForeground", NativeCoreTheme.MUTED);
     }
 
-    private static Color stageTabActive() {
-        return themeColor("EditorTabs.underlinedTabBackground", NativeCoreTheme.TAB_ACTIVE_BG);
-    }
-
-    private static JComponent hairlineDivider() {
-        JPanel p = new JPanel() {
-            @Override protected void paintComponent(Graphics g) {
-                g.setColor(stageDivider());
-                g.fillRect(0, 0, getWidth(), getHeight());
-            }
-        };
-        p.setOpaque(false);
-        p.setPreferredSize(new Dimension(1, 1));
-        return p;
-    }
-
-    private static JComponent toolbarSeparator() {
-        JPanel wrap = new JPanel(new GridBagLayout());
-        wrap.setOpaque(false);
-        wrap.setPreferredSize(new Dimension(7, 22));
-        JPanel line = new JPanel() {
-            @Override protected void paintComponent(Graphics g) {
-                g.setColor(stageDivider());
-                g.fillRect(0, 0, getWidth(), getHeight());
-            }
-        };
-        line.setOpaque(false);
-        line.setPreferredSize(new Dimension(1, 12));
-        wrap.add(line);
-        return wrap;
-    }
-
-    private JButton createPlusIconButton(String tooltip, ActionListener action) {
-        JButton b = new JButton() {
-            @Override protected void paintComponent(Graphics g0) {
-                Graphics2D g = (Graphics2D) g0.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                if (getModel().isRollover()) {
-                    g.setColor(NativeCoreTheme.ELEVATED_HOVER);
-                    g.fillRoundRect(3, 4, getWidth() - 6, getHeight() - 8, 6, 6);
-                }
-                int cx = getWidth() / 2;
-                int cy = getHeight() / 2;
-                g.setColor(getModel().isRollover() ? Color.WHITE : NativeCoreTheme.ICON_DEFAULT);
-                g.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.drawLine(cx - 4, cy, cx + 4, cy);
-                g.drawLine(cx, cy - 4, cx, cy + 4);
-                g.dispose();
-            }
-        };
-        b.setPreferredSize(new Dimension(26, 29));
-        b.setContentAreaFilled(false);
-        b.setBorderPainted(false);
-        b.setFocusPainted(false);
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.setToolTipText(tooltip);
-        b.addActionListener(action);
-        return b;
-    }
-
     private JButton createMoreMenuButton() {
         JButton b = new JButton() {
             @Override protected void paintComponent(Graphics g0) {
@@ -405,151 +330,49 @@ public final class DeviceStageIsland extends IslandCard {
                 g.dispose();
             }
         };
+        b.setBorder(BorderFactory.createEmptyBorder());
         b.setPreferredSize(new Dimension(22, 22));
         b.setContentAreaFilled(false);
         b.setBorderPainted(false);
         b.setFocusPainted(false);
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         b.setToolTipText("Device & Emulator Options");
-        b.addActionListener(e -> showDeviceMenu(b));
+        b.addActionListener(e -> showActions(b));
         return b;
     }
 
-    private void rebuildDeviceTabs() {
-        deviceTabStrip.removeAll();
-        if (!devices.isEmpty()) {
-            for (Device dev : devices) {
-                boolean active = dev.id().equals(selectedDeviceId) || (selectedDeviceId == null && dev.equals(devices.get(0)));
-                String label = dev.name();
-                if (active && activeAvd != null) {
-                    String api = (activeAvd.apiText() != null && !activeAvd.apiText().isBlank()) ? " API " + activeAvd.apiText() : "";
-                    label = (activeAvd.displayName().isBlank() ? dev.name() : activeAvd.displayName()) + api;
-                }
-                boolean online = state == StageState.CONNECTED || "device".equalsIgnoreCase(dev.kind()) || !dev.id().isBlank();
-                Color dotColor = state == StageState.CONNECTING ? NativeCoreTheme.AMBER
-                    : (online ? NativeCoreTheme.EMERALD : null);
-                deviceTabStrip.add(buildDeviceTabChip(
-                    label, active, dotColor,
-                    () -> {
-                        if (!dev.id().equals(selectedDeviceId)) {
-                            selectedDeviceId = dev.id();
-                            deviceNameLabel.setText(dev.name());
-                            rebuildDeviceTabs();
-                            onConnect.run();
-                        } else {
-                            showDeviceMenu(deviceTabStrip);
-                        }
-                    },
-                    () -> {
-                        if (dev.id().startsWith("emulator-")) onStopEmulator.accept(dev.id());
-                        else onDisconnect.run();
-                    }
-                ));
-            }
-        } else {
-            String tabTitle = deviceNameLabel.getText();
-            Color dotColor = state == StageState.CONNECTING ? NativeCoreTheme.AMBER : null;
-            deviceTabStrip.add(buildDeviceTabChip(
-                tabTitle, true, dotColor,
-                () -> {
-                    if (selectedAvdName != null && !selectedAvdName.isBlank()) {
-                        onLaunchAvd.accept(selectedAvdName);
-                    } else {
-                        showDeviceMenu(deviceTabStrip);
-                    }
-                },
-                () -> onDisconnect.run()
-            ));
-        }
-        deviceTabStrip.add(addDeviceTabBtn);
-        deviceTabStrip.revalidate();
-        deviceTabStrip.repaint();
+    private void openSelector() {
+        populateDeviceMenu();
+        deviceMenu.show(selector, 0, selector.getHeight() + 4);
+        onRefresh.run();
     }
 
-    private JComponent buildDeviceTabChip(String title, boolean active, Color statusBadge, Runnable onClick, Runnable onClose) {
-        JPanel chip = new JPanel(new BorderLayout(6, 0)) {
-            @Override protected void paintComponent(Graphics g0) {
-                if (!active) return;
-                Graphics2D g = (Graphics2D) g0.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                Color bg = stageTabActive();
-                if (bg == null) bg = stageSurface();
-                g.setColor(bg);
-                g.fillRoundRect(4, 3, getWidth() - 8, getHeight() - 6, 8, 8);
-                Color border = themeColor("EditorTabs.underlinedBorderColor", stageDivider());
-                g.setColor(new Color(border.getRed(), border.getGreen(), border.getBlue(), 140));
-                g.setStroke(new BasicStroke(1f));
-                g.drawRoundRect(4, 3, getWidth() - 9, getHeight() - 7, 8, 8);
-                g.dispose();
+    private void refreshSelector() {
+        selector.setToolTipText(deviceNameLabel.getText() + " · " + statusLabel.getText());
+        selector.getParent().revalidate();
+        selector.getParent().repaint();
+    }
+
+    public void configureDock(Runnable restart, Runnable settings, Runnable collapse) {
+        this.restart = restart;
+        this.settings = settings;
+        this.collapse = collapse;
+    }
+
+    private void showActions(Component anchor) {
+        JPopupMenu menu = new JPopupMenu();
+        for (var group : List.of(overflow, extras)) {
+            if (group.isEmpty()) continue;
+            if (menu.getComponentCount() > 0) menu.addSeparator();
+            for (JButton button : group) {
+                JMenuItem item = new JMenuItem(button.getToolTipText(), button.getIcon());
+                item.setEnabled(button.isEnabled());
+                item.addActionListener(e -> button.doClick(0));
+                menu.add(item);
             }
-        };
-        chip.setOpaque(false);
-        chip.setBorder(new EmptyBorder(0, 12, 0, 10));
-        chip.setPreferredSize(new Dimension(Math.min(220, Math.max(120, title.length() * 7 + 62)), 30));
-        chip.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-
-        JComponent devIcon = new JComponent() {
-            private final Icon phone = NativeCoreTheme.svg("icons/smartphone.svg", 14,
-                active ? stageText() : NativeCoreTheme.ICON_DEFAULT);
-            { setPreferredSize(new Dimension(16, 16)); }
-            @Override protected void paintComponent(Graphics g0) {
-                int y = (getHeight() - 14) / 2;
-                phone.paintIcon(this, g0, 0, y);
-                if (statusBadge != null) {
-                    Graphics2D g = (Graphics2D) g0.create();
-                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g.setColor(stageSurface());
-                    g.fillOval(9, y + 8, 7, 7);
-                    g.setColor(statusBadge);
-                    g.fillOval(10, y + 9, 5, 5);
-                    g.dispose();
-                }
-            }
-        };
-
-        JLabel titleLbl = new JLabel(title);
-        titleLbl.setFont(NativeCoreTheme.UI.deriveFont(12f));
-        titleLbl.setForeground(active ? stageText() : stageMuted());
-
-        JButton closeTabBtn = new JButton() {
-            @Override protected void paintComponent(Graphics g0) {
-                Graphics2D g = (Graphics2D) g0.create();
-                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                int cx = getWidth() / 2;
-                int cy = getHeight() / 2;
-                if (getModel().isRollover()) {
-                    g.setColor(stageHover());
-                    g.fillRoundRect(1, 1, getWidth() - 2, getHeight() - 2, 5, 5);
-                }
-                g.setColor(getModel().isRollover() ? stageText() : stageMuted());
-                g.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.drawLine(cx - 3, cy - 3, cx + 3, cy + 3);
-                g.drawLine(cx + 3, cy - 3, cx - 3, cy + 3);
-                g.dispose();
-            }
-        };
-        closeTabBtn.setPreferredSize(new Dimension(16, 16));
-        closeTabBtn.setContentAreaFilled(false);
-        closeTabBtn.setBorderPainted(false);
-        closeTabBtn.setFocusPainted(false);
-        closeTabBtn.setToolTipText("Stop & Close");
-        closeTabBtn.addActionListener(e -> onClose.run());
-
-        JPanel rightWrap = new JPanel(new GridBagLayout());
-        rightWrap.setOpaque(false);
-        rightWrap.add(closeTabBtn);
-
-        chip.add(devIcon, BorderLayout.WEST);
-        chip.add(titleLbl, BorderLayout.CENTER);
-        chip.add(rightWrap, BorderLayout.EAST);
-
-        MouseAdapter selectClick = new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) { onClick.run(); }
-        };
-        chip.addMouseListener(selectClick);
-        titleLbl.addMouseListener(selectClick);
-        devIcon.addMouseListener(selectClick);
-        return chip;
+        }
+        if (state != StageState.OFFLINE) menu.add("Disconnect stream").addActionListener(e -> onDisconnect.run());
+        menu.show(anchor, 0, anchor.getHeight());
     }
 
     private JButton createInspectToggleButton() {
@@ -601,7 +424,7 @@ public final class DeviceStageIsland extends IslandCard {
         JButton link = hwIcon("icons/link.svg", "Launch Deep Link", openLink);
         link.setEnabled(state == StageState.CONNECTED);
         hwButtons.add(link);
-        quickActions.add(link, 3);
+        extras.add(link);
     }
 
     private void showRnDevMenuPopup() {
@@ -788,10 +611,11 @@ public final class DeviceStageIsland extends IslandCard {
     public void setWorkbenchActive(boolean active) {
         workbenchActive = active;
         canvas.syncNativeSurfaceVisibility();
-        if (!active) telemetryTimer.stop();
+        if (!active) { canvas.endWheel(); telemetryTimer.stop(); frameCounter = 0; }
         else if (hasLiveFrame()) { fpsWindowStart = System.currentTimeMillis(); telemetryTimer.start(); }
     }
     public void setSurfaceRepaintHook(Runnable hook) { repaintSurface = hook; }
+    public void setOnWheel(WheelHandler listener) { onWheel = listener; }
     public void setOnTextInput(Consumer<String> listener) { onTextInput = listener; }
     public void setScreenshotSource(java.util.function.Supplier<java.util.concurrent.CompletableFuture<BufferedImage>> source) {
         screenshotSource = source;
@@ -813,8 +637,9 @@ public final class DeviceStageIsland extends IslandCard {
     }
     public void selectDevice(String serial) {
         selectedDeviceId = serial;
-        devices.stream().filter(d -> d.id().equals(serial)).findFirst().ifPresent(d -> deviceNameLabel.setText(d.name()));
-        rebuildDeviceTabs();
+        devices.stream().filter(d -> d.id().equals(serial)).findFirst().ifPresent(d -> deviceNameLabel.setText(d.label(details)));
+        syncSelectionSkin();
+        refreshSelector();
     }
 
     public void launchRoutePreview(String routePath) {
@@ -836,6 +661,7 @@ public final class DeviceStageIsland extends IslandCard {
     private JButton hwIcon(String res, String tooltip, Runnable action) {
         JButton b = NativeCoreTheme.iconButton(res, 16, tooltip, new Color(0, 0, 0, 0),
             NativeCoreTheme.ELEVATED_HOVER, Color.decode("#9DA0A8"), Color.WHITE, action);
+        b.setBorder(BorderFactory.createEmptyBorder());
         b.setPreferredSize(new Dimension(22, 22));
         return b;
     }
@@ -850,18 +676,18 @@ public final class DeviceStageIsland extends IslandCard {
         }
     }
 
-    private void showDeviceMenu(Component anchor) {
-        JPopupMenu menu = new JPopupMenu();
+    private void populateDeviceMenu() {
+        JPopupMenu menu = deviceMenu;
+        menu.removeAll();
         if (devices.isEmpty()) {
             JMenuItem none = new JMenuItem("No running ADB devices");
             none.setEnabled(false);
             menu.add(none);
         } else {
             for (Device d : devices) {
-                JMenuItem item = new JMenuItem("Connect " + d.name() + " (" + d.id() + ")");
+                JMenuItem item = new JMenuItem("Connect " + d.label(details) + " (" + d.id() + ")");
                 item.addActionListener(e -> {
-                    selectedDeviceId = d.id();
-                    deviceNameLabel.setText(d.name());
+                    selectDevice(d.id());
                     onConnect.run();
                 });
                 menu.add(item);
@@ -874,7 +700,10 @@ public final class DeviceStageIsland extends IslandCard {
             menu.add(noAvd);
         } else {
             for (String name : avds) {
-                JMenuItem item = new JMenuItem("Launch " + name + " (AVD)");
+                var info = details.stream().filter(a -> name.equals(a.name())).findFirst().orElse(null);
+                if (info != null && devices.stream().anyMatch(info::matches)) continue;
+                String label = info == null ? name : info.label();
+                JMenuItem item = new JMenuItem("Launch " + label + (label.equals(name) ? "" : " (" + name + ")"));
                 item.addActionListener(e -> {
                     selectedAvdName = name;
                     deviceNameLabel.setText(name + " (AVD)");
@@ -904,7 +733,7 @@ public final class DeviceStageIsland extends IslandCard {
         JMenuItem scan = new JMenuItem("Refresh ADB & AVDs");
         scan.addActionListener(e -> onRefresh.run());
         menu.add(scan);
-        menu.show(anchor, 0, anchor.getHeight() + 4);
+        if (menu.isVisible()) menu.pack();
     }
 
     public void setProjectContext(String projectName, String relFile, boolean metroRunning) {
@@ -926,20 +755,20 @@ public final class DeviceStageIsland extends IslandCard {
 
     private void syncIdleDeviceSelection() {
         if (!devices.isEmpty()) {
-            boolean match = selectedDeviceId != null && devices.stream().anyMatch(d -> d.id().equals(selectedDeviceId));
-            Device active = match
-                ? devices.stream().filter(d -> d.id().equals(selectedDeviceId)).findFirst().orElse(devices.get(0))
-                : devices.get(0);
+            Device active = devices.stream().filter(d -> d.id().equals(selectedDeviceId)).findFirst().orElse(null);
+            if (active == null && selectedDeviceId != null && state != StageState.OFFLINE) {
+                // A transient ADB disconnect must never redirect commands to a different device.
+                if (deviceMenu.isVisible()) populateDeviceMenu();
+                return;
+            }
+            if (active == null) active = devices.get(0);
             selectedDeviceId = active.id();
             deviceNameLabel.setText(active.name());
-            connectAdbBtn.setToolTipText("Stream " + active.name());
-            stopEmulatorBtn.setVisible(active.id().startsWith("emulator-"));
             if (state == StageState.OFFLINE) {
                 statusLabel.setText("Online");
                 statusLabel.setForeground(NativeCoreTheme.EMERALD);
             }
         } else {
-            stopEmulatorBtn.setVisible(false);
             if (state == StageState.OFFLINE) {
                 selectedDeviceId = null;
                 if (!avds.isEmpty()) {
@@ -947,29 +776,24 @@ public final class DeviceStageIsland extends IslandCard {
                         selectedAvdName = avds.get(0);
                     }
                     deviceNameLabel.setText(selectedAvdName + " (AVD)");
-                    connectAdbBtn.setToolTipText("Launch " + selectedAvdName);
                     statusLabel.setText("AVD Ready");
                     statusLabel.setForeground(NativeCoreTheme.AMBER);
                 } else if (sdkStatus != null && !sdkStatus.ready()) {
                     selectedAvdName = null;
                     deviceNameLabel.setText("SDK Missing");
-                    connectAdbBtn.setToolTipText("Configure ANDROID_HOME / Device Manager");
                     statusLabel.setText("No SDK");
                     statusLabel.setForeground(NativeCoreTheme.ROSE);
                 } else {
                     selectedAvdName = null;
                     deviceNameLabel.setText("Select device");
-                    connectAdbBtn.setToolTipText("Connect wireless ADB");
                     statusLabel.setText("Offline");
                     statusLabel.setForeground(NativeCoreTheme.META_GRAY);
                 }
             }
         }
-        if (activeAvd != null && (!devices.isEmpty() || (selectedAvdName != null && selectedAvdName.equals(activeAvd.name())))) {
-            String api = (activeAvd.apiText() != null && !activeAvd.apiText().isBlank()) ? " API " + activeAvd.apiText() : "";
-            deviceNameLabel.setText(activeAvd.displayName() + api);
-        }
-        rebuildDeviceTabs();
+        syncSelectionSkin();
+        refreshSelector();
+        if (deviceMenu.isVisible()) populateDeviceMenu();
         canvas.repaint();
         canvas.syncNativeSurfaceVisibility();
     }
@@ -985,34 +809,34 @@ public final class DeviceStageIsland extends IslandCard {
         return deviceSkin;
     }
 
-    public void setActiveAvd(nativecore.BackendBridge.AvdInfo avd) {
-        this.activeAvd = avd;
-        if (avd != null && (!devices.isEmpty() || (selectedAvdName != null && selectedAvdName.equals(avd.name())))) {
-            String api = (avd.apiText() != null && !avd.apiText().isBlank()) ? " API " + avd.apiText() : "";
-            deviceNameLabel.setText(avd.displayName() + api);
-            rebuildDeviceTabs();
-        }
+    public void syncDetailedAvds(nativecore.BackendBridge bridge, List<AvdInfo> detailed) {
+        skinLoader = bridge;
+        details = List.copyOf(detailed);
+        setAvds(details.stream().map(AvdInfo::name).toList());
     }
 
-    public void syncDetailedAvds(nativecore.BackendBridge bridge, List<nativecore.BackendBridge.AvdInfo> detailed) {
-        if (detailed == null || detailed.isEmpty()) return;
-        nativecore.BackendBridge.AvdInfo matched = null;
-        if (selectedDeviceId != null) {
-            matched = detailed.stream().filter(a -> selectedDeviceId.equals(a.runningSerial())).findFirst().orElse(null);
-        }
-        if (matched == null && selectedAvdName != null) {
-            matched = detailed.stream().filter(a -> selectedAvdName.equals(a.name())).findFirst().orElse(null);
-        }
-        if (matched == null) matched = detailed.get(0);
-        setActiveAvd(matched);
-        String skinPath = matched.skinPath();
-        if (bridge == null || skinPath == null || skinPath.isBlank()) return;
-        if (deviceSkin != null && skinPath.equals(deviceSkin.skinPath())) return;
-        bridge.loadSkin(skinPath).thenAccept(skin -> {
-            if (skin == null || skin.backImage() == null) return;
-            bridge.applyHardwareSkinMask(skin.maskPath(), skin.cornerRadius(), skin.displayW());
-            SwingUtilities.invokeLater(() -> setDeviceSkin(skin));
-        }).exceptionally(error -> null);
+    private void syncSelectionSkin() {
+        Device selected = devices.stream().filter(d -> d.id().equals(selectedDeviceId)).findFirst().orElse(null);
+        AvdInfo match = details.stream().filter(a -> selected != null ? a.matches(selected)
+            : selectedDeviceId == null && a.name().equals(selectedAvdName)).findFirst().orElse(null);
+        if (match != null) deviceNameLabel.setText(match.label());
+        String path = match == null ? "" : match.skinPath();
+        if (path.equals(requestedSkin)) return;
+        requestedSkin = path;
+        setDeviceSkin(null);
+        if (skinLoader == null) return;
+        skinLoader.applyHardwareSkinMask("", 0, 0);
+        if (path.isBlank()) return;
+        skinLoader.loadSkin(path).whenComplete((skin, failure) -> SwingUtilities.invokeLater(() -> {
+            // An earlier asynchronous decode must not overwrite a newer device selection.
+            if (!path.equals(requestedSkin)) return;
+            if (failure != null || skin == null || skin.backImage() == null) {
+                requestedSkin = "";
+                return;
+            }
+            skinLoader.applyHardwareSkinMask(skin.maskPath(), skin.cornerRadius(), skin.displayW());
+            setDeviceSkin(skin);
+        }));
     }
 
     public String selectedDeviceId() {
@@ -1042,7 +866,7 @@ public final class DeviceStageIsland extends IslandCard {
     public void setStatus(StageState state, String text) {
         this.state = state;
         statusLabel.setText(text);
-        statusDot.setVisible(state != StageState.OFFLINE);
+        statusDot.repaint();
         statusLabel.setForeground(switch (state) {
             case CONNECTED -> NativeCoreTheme.EMERALD;
             case CONNECTING -> NativeCoreTheme.AMBER;
@@ -1050,10 +874,11 @@ public final class DeviceStageIsland extends IslandCard {
         });
         boolean active = state == StageState.CONNECTED;
         for (JButton b : hwButtons) b.setEnabled(active);
-        disconnectBtn.setVisible(active || state == StageState.CONNECTING);
         if (state == StageState.OFFLINE) {
+            canvas.endWheel();
             liveSize = null;
             telemetryTimer.stop();
+            fpsBadge.setText("— FPS");
             lastFrameSequence = 0;
             frameCounter = 0;
             onTelemetry.accept(null);
@@ -1066,7 +891,7 @@ public final class DeviceStageIsland extends IslandCard {
             adbNotFound = false;
             if (scanTimer.isRunning()) scanTimer.stop();
         }
-        rebuildDeviceTabs();
+        refreshSelector();
         canvas.repaint();
         canvas.syncNativeSurfaceVisibility();
     }
@@ -1081,8 +906,9 @@ public final class DeviceStageIsland extends IslandCard {
         if (state != StageState.CONNECTED) setStatus(StageState.CONNECTED, "Live");
         if (!sourceStatus.equals(statusLabel.getToolTipText())) statusLabel.setToolTipText(sourceStatus);
         if (resized) { canvas.revalidate(); canvas.doLayout(); canvas.repaint(); }
-        frameCounter += lastFrameSequence == 0 ? 1 : Math.max(0, frame.sequence() - lastFrameSequence);
+        frameCounter += Math.max(0, frame.sequence() - lastFrameSequence);
         lastFrameSequence = frame.sequence();
+        if (!workbenchActive) frameCounter = 0;
         if (workbenchActive && !telemetryTimer.isRunning()) {
             fpsWindowStart = System.currentTimeMillis();
             telemetryTimer.start();
@@ -1095,6 +921,7 @@ public final class DeviceStageIsland extends IslandCard {
         frameCounter = 0;
         fpsWindowStart = now;
         boolean idle = System.nanoTime() - lastFrameNs > 1_500_000_000L;
+        fpsBadge.setText(idle ? "Idle" : measuredFps + " FPS");
         onTelemetry.accept(idle ? "Live · idle" : measuredFps + " fps · " +
             (measuredFps > 0 ? Math.round(1000.0 / measuredFps) : 0) + " ms/frame");
     }
@@ -1192,6 +1019,40 @@ public final class DeviceStageIsland extends IslandCard {
         private boolean connectLinkHovered;
         private boolean demoLinkHovered;
         private boolean dragging;
+        private Point wheelPoint;
+        private double wheelTravel;
+        private long lastWheelStep;
+        private final Timer wheel = new Timer(8, event -> advanceWheel());
+
+        private void endWheel() {
+            wheel.stop();
+            if (wheelPoint != null && hasLiveFrame()) dispatchTouch(1, wheelPoint);
+            wheelPoint = null;
+            wheelTravel = 0;
+        }
+
+        private void advanceWheel() {
+            if (wheelPoint == null || !hasLiveFrame() || !isShowing() || Math.abs(wheelTravel) < 1) {
+                endWheel();
+                return;
+            }
+            // Pace gestures by elapsed time rather than assuming Swing timers fire at 60 Hz.
+            long now = System.nanoTime();
+            long elapsed = now - lastWheelStep;
+            if (elapsed < 14_000_000L) return;
+            lastWheelStep = now;
+            double limit = screenBounds.height * Math.min(elapsed / 1e9, .04) * 1.35;
+            int step = (int) Math.copySign(Math.ceil(Math.min(limit, Math.abs(wheelTravel))), wheelTravel);
+            // Avoid Android's edge gestures when a long scroll reaches the navigation area.
+            int inset = screenBounds.height / 10;
+            int target = wheelPoint.y + step;
+            wheelPoint.y = Math.clamp(target, screenBounds.y + inset,
+                screenBounds.y + screenBounds.height - inset);
+            wheelTravel -= step;
+            dispatchTouch(2, wheelPoint);
+            if (wheelPoint.y != target) endWheel();
+        }
+
 
         PhoneStageCanvas() {
             super(null);
@@ -1228,7 +1089,27 @@ public final class DeviceStageIsland extends IslandCard {
                     }
                 }
 
+                @Override public void mouseWheelMoved(MouseWheelEvent e) {
+                    Point p = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), PhoneStageCanvas.this);
+                    if (dragging || !hasLiveFrame() || !screenBounds.contains(p)) return;
+                    e.consume();
+                    if (wheelPoint == null && onWheel.scroll((p.x - screenBounds.x) / (double) screenBounds.width,
+                            (p.y - screenBounds.y) / (double) screenBounds.height, e.getPreciseWheelRotation())) return;
+                    if (wheelPoint == null) {
+                        int inset = screenBounds.height / 10;
+                        p.y = Math.clamp(p.y, screenBounds.y + inset,
+                            screenBounds.y + screenBounds.height - inset);
+                        lastWheelStep = System.nanoTime();
+                        wheelPoint = p;
+                        dispatchTouch(0, p);
+                    }
+                    double h = screenBounds.height;
+                    wheelTravel = Math.clamp(wheelTravel - e.getPreciseWheelRotation() * h * .12, -h * .4, h * .4);
+                    if (!wheel.isRunning()) wheel.start();
+                }
+
                 @Override public void mousePressed(MouseEvent e) {
+                    endWheel();
                     Point point = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), PhoneStageCanvas.this);
                     if (!hasLiveFrame() && !scanningAdb && SwingUtilities.isLeftMouseButton(e)) {
                         if (connectLinkBounds.contains(e.getPoint())) {
@@ -1265,6 +1146,8 @@ public final class DeviceStageIsland extends IslandCard {
             };
             addMouseListener(mouse);
             addMouseMotionListener(mouse);
+            addMouseWheelListener(mouse);
+            nativeSurface.addMouseWheelListener(mouse);
             setLayout(null);
             nativeSurface.setVisible(false);
             nativeSurface.setBackground(OLED_SCREEN);
@@ -1350,7 +1233,7 @@ public final class DeviceStageIsland extends IslandCard {
 
         private Rectangle computeViewportBounds() {
             int padX = 12;
-            int padY = 10;
+            int padY = 12;
             int availW = Math.max(1, getWidth() - padX * 2);
             int availH = Math.max(1, getHeight() - padY * 2);
 
@@ -1401,7 +1284,7 @@ public final class DeviceStageIsland extends IslandCard {
             if (!hasLiveFrame()) return;
             int devW = liveSize.width;
             int devH = liveSize.height;
-            onTouch.onTouch(action, (int) Math.round(nx * devW), (int) Math.round(ny * devH));
+            onTouch.onTouch(action, (int) Math.round(nx * (devW - 1)), (int) Math.round(ny * (devH - 1)));
         }
 
         @Override protected void paintComponent(Graphics graphics) {
