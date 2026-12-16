@@ -1,6 +1,6 @@
 [package]
 name = "nativecore"
-version = "3.0.7"
+version = "3.0.8"
 description = "NativeCore — React Native & Expo Desktop IDE"
 authors = ["NativeCore"]
 edition = "2024"

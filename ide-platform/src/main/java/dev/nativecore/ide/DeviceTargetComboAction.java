@@ -49,7 +49,7 @@ public final class DeviceTargetComboAction extends ComboBoxAction implements Dum
         if (!online.isEmpty()) {
             group.addSeparator("Connected Devices");
             for (BackendBridge.Device dev : online) {
-                group.add(new AnAction(dev.label(avds) + " (" + dev.id() + ")", "Connect Device Preview to " + dev.id(),
+                group.add(new AnAction(dev.label(avds) + " (" + dev.id() + ")", "Connect Running Devices to " + dev.id(),
                     IconLoader.getIcon("/icons/android.svg", DeviceTargetComboAction.class)) {
                     @Override public void actionPerformed(@NotNull AnActionEvent e) {
                         session.connectSerial(dev.id());
@@ -64,7 +64,7 @@ public final class DeviceTargetComboAction extends ComboBoxAction implements Dum
             for (var avd : stopped) {
                 String avdName = avd.name();
                 String label = avd.label();
-                group.add(new AnAction("Launch " + label + (avdName.equals(label) ? "" : " (" + avdName + ")"), "Boot emulator docked in Device Preview",
+                group.add(new AnAction("Launch " + label + (avdName.equals(label) ? "" : " (" + avdName + ")"), "Boot emulator docked in Running Devices",
                     IconLoader.getIcon("/icons/play.svg", DeviceTargetComboAction.class)) {
                     @Override public void actionPerformed(@NotNull AnActionEvent e) {
                         session.launchAndConnectAvd(avdName);
@@ -81,7 +81,7 @@ public final class DeviceTargetComboAction extends ComboBoxAction implements Dum
                 if (w != null) w.activate(null, true);
             }
         });
-        group.add(new AnAction("Open Device Preview", "Focus live framebuffer viewport",
+        group.add(new AnAction("Open Running Devices", "Focus live framebuffer viewport",
             IconLoader.getIcon("/icons/smartphone.svg", DeviceTargetComboAction.class)) {
             @Override public void actionPerformed(@NotNull AnActionEvent e) {
                 var w = ToolWindowManager.getInstance(project).getToolWindow("Running Devices");

@@ -50,7 +50,51 @@ public final class NativeCoreProjectService implements Disposable {
     private String previewSerial = "";
     private int connection;
     private boolean prepared;
-    private boolean bridged;
+    private final javax.swing.Timer deviceTimer = new javax.swing.Timer(2500, event -> pollDevices());
+    private final java.util.Set<String> bridged = new java.util.HashSet<>();
+    private boolean pollingDevices;
+
+    void startDeviceMonitor() {
+        if (disposed.get()) return;
+        if (!deviceTimer.isRunning()) deviceTimer.start();
+        pollDevices();
+    }
+
+    private void pollDevices() {
+        if (pollingDevices || disposed.get()) return;
+        boolean mobile = ReactNativeWorkspace.of(project).isMobile()
+            && com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project);
+        if (!mobile && (devices == null || !devices.isShowing())) {
+            deviceTimer.stop();
+            return;
+        }
+        pollingDevices = true;
+        int request = connection;
+        engine().thenCompose(BackendBridge::devices).whenComplete((found, failure) -> ui(() -> {
+            pollingDevices = false;
+            if (failure != null) return;
+            if (mobile) bridgeOnlineDevices(found);
+            if (!found.equals(cachedDevices)) refreshDevices();
+            if (devices != null && devices.isShowing() && request == connection) {
+                devices.setDevices(found);
+                devices.connectOnlineDevice();
+            }
+        }));
+    }
+
+    private void bridgeOnlineDevices(java.util.List<BackendBridge.Device> online) {
+        bridged.removeIf(id -> online.stream().noneMatch(device -> id.equals(device.id())));
+        for (var device : online) {
+            String id = device.id();
+            if (!bridged.add(id)) continue;
+            engine().thenCompose(bridge -> bridge.action("metro_reverse", id))
+                .exceptionally(failure -> {
+                    // ADB may list a device before reverse is ready. Retry on the next scan.
+                    ui(() -> bridged.remove(id));
+                    return null;
+                });
+        }
+    }
 
     BackendBridge.MetroStatus metroStatus() { return metro; }
 
@@ -63,9 +107,8 @@ public final class NativeCoreProjectService implements Disposable {
             notifyStatusBar();
             if (status == null || previewSerial.isEmpty() || !previewSerial.equals(serial())) return;
             if (!status.running()) prepared = false;
-            if (status.running() ? prepared : bridged) return;
-            bridged = true;
-            prepared = status.running();
+            if (!status.running() || prepared) return;
+            prepared = true;
             String target = previewSerial;
             run(bridge -> bridge.preparePreview(target, status.running()));
         }));
@@ -130,6 +173,7 @@ public final class NativeCoreProjectService implements Disposable {
             notifyStatusBar();
             if (bridge != null && ReactNativeWorkspace.of(project).isMobile()) {
                 metroTimer.start();
+                startDeviceMonitor();
                 checkMetro();
             }
         }));
@@ -146,7 +190,7 @@ public final class NativeCoreProjectService implements Disposable {
         if (!id.isBlank()) return id;
         var window = ToolWindowManager.getInstance(project).getToolWindow("Running Devices");
         if (window != null) window.activate(null);
-        error("Select an online Android device in Device Preview.");
+        error("Select an online Android device in Running Devices.");
         return null;
     }
 
@@ -169,12 +213,12 @@ public final class NativeCoreProjectService implements Disposable {
         String selected = serial();
         run(bridge -> bridge.devices().thenCompose(online -> {
             if (!selected.isBlank() && online.stream().anyMatch(device -> device.id().equals(selected))) {
-                return bridge.action("run_android", selected);
+                return bridge.action("run_android", selected).whenComplete((v, err) -> ui(this::checkMetro));
             }
             if (selected.isBlank() && online.size() == 1) {
                 String target = online.getFirst().id();
                 ui(() -> connectSerial(target));
-                return bridge.action("run_android", target);
+                return bridge.action("run_android", target).whenComplete((v, err) -> ui(this::checkMetro));
             }
             ui(() -> {
                 var window = ToolWindowManager.getInstance(project).getToolWindow("Running Devices");
@@ -295,7 +339,11 @@ public final class NativeCoreProjectService implements Disposable {
             });
             panel.setOnConnectAdbTarget(target -> {
                 panel.setStatus(DeviceStageIsland.StageState.CONNECTING, "Connecting ADB...");
-                run(api -> api.connectAdb(target).whenComplete((ignored, err) -> refreshDevices()));
+                run(api -> api.connectAdb(target).whenComplete((ignored, err) -> ui(() -> {
+                    if (err == null) connectSerial(target);
+                    else panel.setStatus(DeviceStageIsland.StageState.OFFLINE, "Connection failed");
+                    refreshDevices();
+                })));
             });
             panel.setOnStopEmulator(serial -> {
                 panel.setStatus(DeviceStageIsland.StageState.OFFLINE, "Stopping...");
@@ -438,7 +486,7 @@ public final class NativeCoreProjectService implements Disposable {
             if (id.startsWith("emulator-") && ReactNativeWorkspace.of(project).isMobile()
                     && com.intellij.ide.trustedProjects.TrustedProjects.isProjectTrusted(project)) {
                 previewSerial = id;
-                prepared = bridged = false;
+                prepared = false;
                 checkMetro();
             }
         })));
@@ -449,6 +497,7 @@ public final class NativeCoreProjectService implements Disposable {
         javax.swing.SwingUtilities.invokeLater(() -> {
             inspectTimer.stop();
             metroTimer.stop();
+            deviceTimer.stop();
             if (devices != null) devices.setWorkbenchActive(false);
         });
         if (engine != null) engine.thenAccept(BackendBridge::closeAsync);

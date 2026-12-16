@@ -464,7 +464,6 @@ public:
             "-no-boot-anim",
             "-no-audio",
             "-cores", std::thread::hardware_concurrency() >= 8 ? "4" : "2",
-            "-memory", "2048",
             "-netfast"
         };
         if (coldBoot) {

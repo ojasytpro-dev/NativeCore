@@ -45,20 +45,42 @@ public final class NativeCoreLanguageServerFactory implements LanguageServerFact
                                                 CompletionResultSet result, LookupElement element,
                                                 int priority, CompletionItem item) {
                 // Keep vtsls' ordering within the group and LSP4IJ's insertion/resolve handlers.
-                super.addLookupItem(context, prefix, result, element, priority + 1000, item);
+                if (item.getKind() == org.eclipse.lsp4j.CompletionItemKind.Property ||
+                    item.getKind() == org.eclipse.lsp4j.CompletionItemKind.Field) {
+                    ScriptContext.INSTANCE.record(context.getParameters(), item.getLabel());
+                }
+                int boost = switch (item.getKind() == null ? "" : item.getKind().name()) {
+                    case "Property", "Field", "EnumMember", "Value" -> 200;
+                    default -> 0;
+                };
+                super.addLookupItem(context, prefix, result, element, priority + 1000 + boost, item);
             }
         });
     }
 
+    private static final Map<String, Object> INLAYS = Map.of(
+        "parameterNames", Map.of("enabled", "all", "suppressWhenArgumentMatchesName", true),
+        "variableTypes", Map.of("enabled", true, "suppressWhenTypeMatchesName", true),
+        "parameterTypes", Map.of("enabled", true),
+        "functionLikeReturnTypes", Map.of("enabled", true));
+
+    private static final Map<String, Boolean> SUGGEST = Map.of(
+        "enabled", true, "autoImports", true, "includeCompletionsForImportStatements", true,
+        "completeFunctionCalls", true);
+
+    // A syntax-only response during startup has no JSX props or import edits.
+    // Let the semantic server answer, and leave truncation to the IDE after matching.
     private static final Map<String, Object> SETTINGS = Map.of(
         "typescript", Map.of(
-            "tsserver", Map.of("useSeparateSyntaxServer", "auto", "useSyntaxServer", "auto", "maxTsServerMemory", 4096),
-            "preferences", Map.of("preferTypeOnlyAutoImports", true),
+            "tsserver", Map.of("useSeparateSyntaxServer", false, "useSyntaxServer", "never", "maxTsServerMemory", 4096),
+            "suggest", SUGGEST, "inlayHints", INLAYS, "validate", Map.of("enable", true),
+            "preferences", Map.of("preferTypeOnlyAutoImports", true, "includePackageJsonAutoImports", "on"),
             "autoClosingTags", false),
-        "javascript", Map.of("autoClosingTags", false),
+        "javascript", Map.of("autoClosingTags", false, "suggest", SUGGEST, "inlayHints", INLAYS, "validate", Map.of("enable", true),
+            "preferences", Map.of("includePackageJsonAutoImports", "on")),
         "js/ts", Map.of("implicitProjectConfig", Map.of("checkJs", true)),
         "vtsls", Map.of("autoUseWorkspaceTsdk", true, "experimental", Map.of(
-            "completion", Map.of("enableServerSideFuzzyMatch", true, "entriesLimit", 100))));
+            "completion", Map.of("enableServerSideFuzzyMatch", true))));
 
     private static Object section(String name) {
         Object value = SETTINGS;

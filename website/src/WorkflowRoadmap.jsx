@@ -8,10 +8,10 @@ const WORKFLOW_STEPS = [
     title: 'Install NativeCore',
     body: (
       <>
-        Run <code>NativeCore-Setup-3.0.5-win64.exe</code>, then check Node.js and the Android SDK in the Launchpad.
+        Run <code>NativeCore-Setup-3.0.8-win64.exe</code>, then check Node.js and the Android SDK in the Launchpad.
       </>
     ),
-    cmd: '> NativeCore-Setup-3.0.5-win64.exe',
+    cmd: '> NativeCore-Setup-3.0.8-win64.exe',
     beamDelay: '0s',
   },
   {
@@ -40,26 +40,26 @@ const WORKFLOW_STEPS = [
 ];
 
 const CHANGELOG_ITEMS = [
-  'Floating Islands UI across NativeCore Dark, Vesper and One Dark themes',
-  'Dedicated TSX and JSX file icons with restored project icon provider',
-  'Adaptive IntelliSense and Windows installer with bundled Node.js',
-  'Verified GitHub release OTA patches applied on restart',
+  'Adaptive IntelliSense ranks completions using the suggestions you accept in each project.',
+  'The Windows installer bundles Node.js and npm, with optional command-line and Explorer shortcuts.',
+  'Choose NativeCore Dark, Vesper, or One Dark for the workspace and TSX editor.',
+  'NativeCore verifies the SHA-256 checksum of each update before staging it for the next restart.',
 ];
 
 const PLATFORMS = [
   {
     name: 'Windows 10 / 11 (x64)',
-    status: 'Available Now (v3.0.5)',
+    status: 'Available Now (v3.0.8)',
     tone: 'cobalt',
   },
   {
     name: 'Linux',
-    status: 'No v3.0.5 installer',
+    status: 'No v3.0.8 installer',
     tone: 'neutral',
   },
   {
     name: 'macOS',
-    status: 'No v3.0.5 installer',
+    status: 'No v3.0.8 installer',
     tone: 'neutral',
   },
 ];
@@ -141,13 +141,17 @@ export function ReleaseRoadmap() {
       <div className="roadmap-grid">
         <div className="roadmap-col roadmap-col-notes" data-reveal data-spotlight>
           <span className="cursor-spotlight" aria-hidden="true" />
-          <span className="section-mono-eyebrow">RELEASE NOTES · v3.0.5</span>
-          <h2 id="roadmap-title">What’s New in v3.0.5</h2>
+          <span className="section-mono-eyebrow">RELEASE NOTES · WINDOWS</span>
+          <h2 id="roadmap-title">What’s new in v3.0.4</h2>
           <ul className="roadmap-changelog">
             {CHANGELOG_ITEMS.map((entry) => (
               <li key={entry}>{entry}</li>
             ))}
           </ul>
+          <p className="release-followup">
+            <strong>v3.0.5</strong> adds Floating Islands across all three themes,
+            dedicated TSX and JSX icons, and restored project avatars.
+          </p>
         </div>
 
         <div className="roadmap-col roadmap-col-platforms" data-reveal data-spotlight>

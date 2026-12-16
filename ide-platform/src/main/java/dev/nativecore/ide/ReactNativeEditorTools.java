@@ -45,6 +45,7 @@ public final class ReactNativeEditorTools implements EditorFactoryListener {
         var file = FileDocumentManager.getInstance().getFile(editor.getDocument());
         if (file == null || !file.getName().matches("(?i).+\\.(tsx?|jsx?)") ||
                 !com.intellij.openapi.roots.ProjectFileIndex.getInstance(project).isInContent(file)) return;
+        ScriptIntelligence.attach(editor, file);
         var swatches = new Swatches(editor, file);
         editor.putUserData(SWATCHES, swatches);
         editor.getDocument().addDocumentListener(swatches);
@@ -80,6 +81,7 @@ public final class ReactNativeEditorTools implements EditorFactoryListener {
         var editor = event.getEditor();
         var swatches = editor.getUserData(SWATCHES);
         if (swatches != null) {
+            ScriptIntelligence.detach(editor);
             swatches.timer.stop();
             if (swatches.assets != null) swatches.assets.clear();
             editor.getDocument().removeDocumentListener(swatches);

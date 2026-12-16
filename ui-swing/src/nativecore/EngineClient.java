@@ -84,9 +84,11 @@ final class EngineClient implements AutoCloseable {
     String sessionToken() { return token; }
 
     private CompletableFuture<Object> request(String method, String path, Object body) {
+        boolean androidRun = body instanceof Map<?, ?> args &&
+            ("run_android".equals(args.get("action")) || "reinstall_debug".equals(args.get("action")));
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
             .header("Authorization", "Bearer " + token)
-            .timeout(Duration.ofSeconds(30));
+            .timeout(Duration.ofSeconds(androidRun ? 120 : 30));
         if ("POST".equals(method)) builder.header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8));
         else builder.GET();
