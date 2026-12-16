@@ -1,10 +1,6 @@
 package dev.nativecore.ide
 
 import com.intellij.codeInsight.AutoPopupController
-import com.intellij.codeInsight.completion.CompletionContributor
-import com.intellij.codeInsight.completion.CompletionParameters
-import com.intellij.codeInsight.completion.CompletionResultSet
-import com.intellij.codeInsight.completion.CompletionType
 import com.intellij.codeInsight.editorActions.TypedHandlerDelegate
 import com.intellij.codeInsight.editorActions.enter.EnterHandlerDelegate
 import com.intellij.codeInsight.editorActions.enter.EnterHandlerDelegateAdapter
@@ -22,15 +18,6 @@ private val voidTags = setOf("area", "base", "br", "col", "embed", "hr", "img", 
     "link", "meta", "param", "source", "track", "wbr")
 private val tagName = Regex("""[A-Za-z_$][\w$.:-]*""")
 private fun PsiFile.jsx() = name.endsWith(".tsx") || name.endsWith(".jsx")
-
-// Registered last, just before IntelliJ's word collector. LSP4IJ, snippets and
-// NativeWind have already contributed; don't scan the buffer for unrelated words.
-class ScriptCompletionFilter : CompletionContributor(), DumbAware {
-    override fun fillCompletionVariants(parameters: CompletionParameters, result: CompletionResultSet) {
-        if (parameters.completionType == CompletionType.BASIC &&
-            parameters.originalFile.virtualFile?.extension in scripts) result.stopHere()
-    }
-}
 
 private data class Tag(val start: Int, val name: String)
 
@@ -69,14 +56,14 @@ class JsxTypedHandler : TypedHandlerDelegate() {
         val pos = editor.caretModel.offset
         val text = editor.document.charsSequence
         if (c == '/' && text.getOrNull(pos - 1) == '<' && file.jsx()) return Result.STOP
+        if (c == '(' || c == ',') {
+            AutoPopupController.getInstance(project).autoPopupParameterInfo(editor, null)
+            return Result.CONTINUE
+        }
         if (c == ' ') {
-            if (!file.jsx()) return Result.CONTINUE
-            // At this point the space has not been inserted and TextMate may
-            // still lex the incomplete tag as an operator and identifier.
-            var i = pos
-            while (i > 0 && (text[i-1].isLetterOrDigit() || text[i-1] in "_$.:-")) i--
-            if (i == pos || text.getOrNull(i-1) != '<') return Result.CONTINUE
-        } else if (c !in ".</\"'@") return Result.CONTINUE
+            val line = text.subSequence(maxOf(0, pos - 768), pos)
+            if (!file.jsx() || !Regex("""<[A-Za-z][^<>]*$""").containsMatchIn(line)) return Result.CONTINUE
+        } else if (!Character.isJavaIdentifierPart(c) && c !in ".</\"'@:") return Result.CONTINUE
         AutoPopupController.getInstance(project).scheduleAutoPopup(editor)
         return Result.STOP
     }

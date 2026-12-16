@@ -35,7 +35,10 @@ public final class DeviceToolWindowFactory implements ToolWindowFactory, DumbAwa
         panel.addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
                 panel.setWorkbenchActive(panel.isShowing());
-                if (panel.isShowing()) session.refreshDevices();
+                if (panel.isShowing()) {
+                    session.refreshDevices();
+                    session.startDeviceMonitor();
+                }
             }
         });
         panel.setOnInspectLine(line -> {

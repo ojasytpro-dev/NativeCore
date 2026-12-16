@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(nativecore_engine VERSION 3.0.7 LANGUAGES CXX)
+project(nativecore_engine VERSION 3.0.8 LANGUAGES CXX)
 
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     include(src/intellisense/predictor.cmake)

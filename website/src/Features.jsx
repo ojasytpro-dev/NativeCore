@@ -6,43 +6,49 @@ const SPOTLIGHT_PILLARS = [
     id: 'emulator',
     index: '01',
     shortLabel: '01 Emulation',
-    title: 'Docked Android Emulator',
+    title: 'Pixel 10 Device Preview',
     description:
-      'Keep a Pixel AVD beside your code with power, rotation, and Android navigation controls.',
+      'Reload JS, open the dev menu, switch Android themes, or test a deep link beside your code.',
     spec: 'ADB · Pixel 10 API 36.1 · Docked Tool Window',
-    hud: 'FOCUS: RUNNING DEVICES · PIXEL 10',
-    camScale: 2.05,
-    camX: '-25.4%',
+    hud: 'FOCUS: DEVICE PREVIEW · PIXEL 10',
+    camScale: 2.4,
+    camX: '-29%',
     camY: '18%',
   },
   {
     id: 'metro',
+    image: 'metro-preview.webp',
+    alt: 'The same TSX text in the editor and on a connected Pixel 10',
     index: '02',
     shortLabel: '02 Fast Refresh',
     title: 'Direct Fast Refresh',
     description:
-      'Native Metro socket integration pushes TypeScript edits straight to your device on save.',
+      'Save a TSX edit to refresh the preview. Metro uses two workers, and you can reset its cache from the IDE.',
     spec: 'localhost:8081 · Ctrl + S · Live Status Telemetry',
     hud: 'FOCUS: INDEX.TSX · FAST REFRESH',
-    camScale: 1.95,
-    camX: '7%',
-    camY: '19%',
+    camScale: 1.3,
+    camX: '-11%',
+    camY: '11%',
   },
   {
     id: 'intellij',
+    image: 'tsx-editor.webp',
+    alt: 'TypeScript animation code and JSX in the One Dark editor',
     index: '03',
-    shortLabel: '03 IntelliJ',
-    title: 'TypeScript editing',
+    shortLabel: '03 IntelliSense',
+    title: 'Adaptive IntelliSense',
     description:
-      'Edit TSX with completions, type hints, and go to definition in the IntelliJ Platform workbench.',
-    spec: 'IntelliJ Platform · TypeScript · Git',
-    hud: 'FOCUS: PROJECT TREE · EXPO ROUTER',
-    camScale: 2.1,
-    camX: '25.8%',
-    camY: '17%',
+      'NativeCore learns from the suggestions you accept in each project. Frequently used props and hooks move up the completion list.',
+    spec: 'On-device ranking · TypeScript · JSX',
+    hud: 'FOCUS: ANIMATED-ICON.TSX · JSX',
+    camScale: 1.95,
+    camX: '4%',
+    camY: '-9%',
   },
   {
     id: 'expo',
+    image: 'expo-router.webp',
+    alt: 'Expo app routes and the TabLayout component',
     index: '04',
     shortLabel: '04 Expo',
     title: 'Expo Router & NativeWind',
@@ -53,10 +59,10 @@ const SPOTLIGHT_PILLARS = [
       </>
     ),
     spec: 'Expo Router · NativeWind · One-Click Run',
-    hud: 'FOCUS: RUN CONFIG · RN ANDROID',
+    hud: 'FOCUS: EXPO ROUTER · TAB LAYOUT',
     camScale: 2.2,
-    camX: '-11%',
-    camY: '27%',
+    camX: '24%',
+    camY: '24%',
   },
 ];
 
@@ -231,10 +237,10 @@ export default function Features({ screenshot }) {
           >
             <div className="spotlight-stage">
               <img
-                src={imgSrc}
-                alt={`NativeCore IDE macro view highlighting ${active.title}`}
-                width="1903"
-                height="1018"
+                src={active.image ? import.meta.env.BASE_URL + active.image : imgSrc}
+                alt={active.alt || "Docked Pixel 10 and device controls in NativeCore"}
+                width="1920"
+                height="1032"
                 loading="lazy"
                 className="spotlight-image"
                 style={{

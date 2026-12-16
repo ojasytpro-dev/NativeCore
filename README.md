@@ -1,6 +1,6 @@
 # NativeCore
 
-NativeCore v3.0.7 is a Windows x64 IDE for React Native and Expo built on the open-source IntelliJ Platform. [Download v3.0.7](https://github.com/ojasytpro-dev/NativeCore/releases/tag/v3.0.7).
+NativeCore v3.0.8 is a Windows x64 IDE for React Native and Expo built on the open-source IntelliJ Platform. [Download v3.0.8](https://github.com/ojasytpro-dev/NativeCore/releases/tag/v3.0.8).
 
 The Windows installer includes the Java runtime, Node.js with npm, the Rust and C++ engines, and native video libraries. After installing with PATH integration, open a new terminal and run `nativecore .` or `nativecore src/App.tsx`. Install your project's dependencies before development. Android builds also require the Android SDK and a JDK compatible with the project's Gradle configuration.
 

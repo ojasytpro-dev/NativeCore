@@ -16,14 +16,11 @@ import com.intellij.ui.SearchTextField;
 import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.util.ui.JBUI;
-import nativecore.NodeToolchain;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import java.awt.*;
 import java.awt.event.*;
-import java.io.File;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -215,47 +212,32 @@ public final class LaunchpadTabs {
         body.add(checks, BorderLayout.NORTH);
         panel.add(body, BorderLayout.CENTER);
         Runnable scan = () -> {
+            var projects = RecentProjectListActionProvider.getInstance().getActions().stream()
+                .filter(ReopenProjectAction.class::isInstance).map(ReopenProjectAction.class::cast)
+                .map(ReopenProjectAction::getProjectPath).toList();
             refresh.setEnabled(false);
             ApplicationManager.getApplication().executeOnPooledThread(() -> {
-                var roots = System.getenv();
-                boolean sdk = List.of(roots.getOrDefault("ANDROID_HOME", ""), roots.getOrDefault("ANDROID_SDK_ROOT", ""),
-                        Path.of(roots.getOrDefault("LOCALAPPDATA", System.getProperty("user.home")), "Android", "Sdk").toString())
-                    .stream().filter(path -> !path.isBlank()).anyMatch(path -> Files.isDirectory(Path.of(path, "platform-tools")));
-                boolean expo = onPath("expo") || RecentProjectListActionProvider.getInstance().getActions().stream()
-                    .filter(ReopenProjectAction.class::isInstance).map(ReopenProjectAction.class::cast)
-                    .anyMatch(project -> Files.isDirectory(Path.of(project.getProjectPath(), "node_modules", "expo")));
-                var results = new boolean[]{onPath("node") || NodeToolchain.windowsNpmDirectory().isPresent(),
-                    onPath("watchman"), sdk || onPath("adb"), onPath("javac") ||
-                        Files.isRegularFile(Path.of(roots.getOrDefault("JAVA_HOME", ""), "bin",
-                            File.separatorChar == '\\' ? "javac.exe" : "javac")), expo};
-                SwingUtilities.invokeLater(() -> {
-                    checks.removeAll();
-                    String[] names = {"Node.js", "Watchman", "Android SDK / ADB", "Java / JDK", "Expo CLI"};
-                    for (int i = 0; i < names.length; i++) {
-                        checks.add(new JLabel(names[i]));
-                        var status = new JLabel(results[i] ? "●  Detected" : "●  Not detected");
-                        status.setForeground(results[i] ? new JBColor(0x237A43, 0x73B983) : new JBColor(0x8C5D06, 0xD8AA56));
-                        checks.add(status);
-                    }
-                    refresh.setEnabled(true);
-                    checks.revalidate();
-                    checks.repaint();
-                });
+                try {
+                    var results = new ToolingDetector(ToolingDetector.environment()).scan(projects);
+                    SwingUtilities.invokeLater(() -> {
+                        checks.removeAll();
+                        for (var result : results) {
+                            checks.add(new JLabel(result.name()));
+                            var status = new JLabel("\u25cf  " + result.status());
+                            status.setForeground(result.optional() ? JBColor.GRAY :
+                                result.found() ? new JBColor(0x237A43, 0x73B983) : new JBColor(0x8C5D06, 0xD8AA56));
+                            checks.add(status);
+                        }
+                        checks.revalidate();
+                        checks.repaint();
+                    });
+                } finally {
+                    SwingUtilities.invokeLater(() -> refresh.setEnabled(true));
+                }
             });
         };
         refresh.addActionListener(event -> scan.run());
         scan.run();
         return panel;
-    }
-
-    private static boolean onPath(String executable) {
-        for (String directory : System.getenv().getOrDefault("PATH", "").split(java.util.regex.Pattern.quote(File.pathSeparator))) {
-            try {
-                for (String suffix : List.of("", ".exe", ".cmd")) {
-                    if (Files.isRegularFile(Path.of(directory.replace("\"", ""), executable + suffix))) return true;
-                }
-            } catch (java.nio.file.InvalidPathException ignored) { }
-        }
-        return false;
     }
 }

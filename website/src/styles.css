@@ -416,7 +416,7 @@ kbd {
 .hero-showcase {
   position: relative;
   margin-block: clamp(24px, 3.5svh, 40px) 0;
-  perspective: 1600px;
+  width: min(100%, 1440px);
 }
 
 .showcase-bezel {
@@ -508,7 +508,8 @@ kbd {
 }
 
 .lightbox-bezel {
-  width: min(100%, 1440px);
+  min-width: 0;
+  width: min(100%, 1944px);
   max-height: calc(100vh - clamp(24px, 6vw, 64px));
   display: flex;
   flex-direction: column;
@@ -598,8 +599,9 @@ kbd {
 }
 
 .lightbox-media img {
+  max-width: none;
   display: block;
-  width: 100%;
+  width: auto;
   height: auto;
 }
 
