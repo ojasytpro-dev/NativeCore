@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Notes = 'NativeCore 3.0.7 routes Help -> Check for Updates to GitHub Releases, adds OTA download progress and restart-to-apply notifications, and recovers from stale staged updates.')
+param([string]$Notes = 'NativeCore 3.0.8 adds state-aware React Native completions, smarter auto-imports, NativeWind suggestions, multi-device preview, a redesigned Device Manager, automatic Metro startup and improved Windows tooling detection.')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem

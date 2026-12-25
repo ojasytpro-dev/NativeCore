@@ -2,7 +2,6 @@ package dev.nativecore.ide
 
 import com.intellij.codeInsight.completion.*
 import com.intellij.codeInsight.lookup.LookupElement
-import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
@@ -68,7 +67,7 @@ class PredictionService(private val project: Project) : Disposable {
     fun predict(source: String, deadline: Long): Map<String, Double> {
         val input = reader ?: return emptyMap()
         if (!busy.compareAndSet(false, true)) return emptyMap()
-        // Never queue stale keystrokes. One round trip supplies both ranking and injection.
+        // Cancellation releases the caller immediately. Drain the one outstanding local reply to keep IPC aligned.
         val response = executor.submit(Callable {
             try {
                 if (System.nanoTime() >= deadline) return@Callable emptyMap<String, Double>()
@@ -115,17 +114,14 @@ class NativeCoreCompletionWeigher : CompletionWeigher() {
 class NativeCoreNeuralCompletionContributor : CompletionContributor(), DumbAware {
     override fun fillCompletionVariants(parameters: CompletionParameters, result: CompletionResultSet) {
         if (parameters.completionType != CompletionType.BASIC ||
-            parameters.originalFile.virtualFile?.extension !in setOf("ts", "tsx", "js", "jsx") ||
-            ApplicationManager.getApplication().isDispatchThread) return
+            parameters.originalFile.virtualFile?.extension !in setOf("ts", "tsx", "js", "jsx", "mjs", "cjs")) return
+        ScriptSnippets.contribute(parameters, result)
+        if (ApplicationManager.getApplication().isDispatchThread) return
         val project = parameters.originalFile.project
         if (!TrustedProjects.isProjectTrusted(project)) return
-        val service = project.getService(PredictionService::class.java)
-        service.start()
-        val deadline = System.nanoTime() + 15_000_000L
         val document = parameters.editor.document
         val end = (parameters.offset - result.prefixMatcher.prefix.length).coerceIn(0, document.textLength)
         val source = document.getText(TextRange(maxOf(0, end - 4096), end))
-        val predictions = service.predict(source, deadline)
         val preferences = project.getService(CompletionPreferences::class.java).forContext(source)
 
         // Preserve semantic completion insert handlers, imports, prefix matchers and sorters.
@@ -135,14 +131,9 @@ class NativeCoreNeuralCompletionContributor : CompletionContributor(), DumbAware
             // vtsls appends '?' to optional props. Keep the actual LSP item intact.
             val label = item.lookupString.removeSuffix("?")
             seen.add(label)
-            item.putUserData(score, preferences.rank(item, label, predictions[label] ?: 0.0))
+            item.putUserData(score, preferences.rank(item, label, 0.0))
             result.passResult(completion)
         }
-        for ((label, probability) in predictions) {
-            if (probability < 0.35 || label in seen) continue
-            val item = LookupElementBuilder.create(label).withTypeText("★ NativeCore", true)
-            item.putUserData(score, preferences.rank(item, label, probability))
-            result.addElement(item)
-        }
+        ScriptSnippets.fallback(source, result, seen)
     }
 }

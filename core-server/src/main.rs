@@ -541,7 +541,56 @@ struct Action {
     value: Option<String>,
 }
 
+async fn reverse_metro(serial: &str) -> Result<()> {
+    android::args(serial, &["reverse", "tcp:8081", "tcp:8081"]).await?;
+    Ok(())
+}
+
+// Share a cold start with the Metro toolbar. Never hold the actions lock while
+// waiting for the CLI: Stop and device controls must remain responsive.
+async fn ensure_android_metro(app: &Engine) -> Result<PathBuf> {
+    let root = app.root().await?;
+    let (done, cancel) = {
+        let _guard = app.actions.lock().await;
+        if probe_metro(8081, &root).await == Some(true) {
+            return Ok(root);
+        }
+        let starting = app.metro.lock().await.as_ref()
+            .is_some_and(|job| !job.done.is_cancelled() && !job.cancel.is_cancelled());
+        if !starting {
+            app.log("metro", "info", "Starting Metro on port 8081…");
+            launch_metro(app, MetroOptions::default()).await?;
+        }
+        let current = app.metro.lock().await;
+        // A separate CLI may have become ready between the two status probes.
+        let Some(job) = current.as_ref() else { return Ok(root) };
+        (job.done.clone(), job.cancel.clone())
+    };
+    tokio::select! {
+        _ = cancel.cancelled() => Err("Metro startup was cancelled.".into()),
+        _ = done.cancelled() => Err("Metro exited before it was ready. Check the Metro console.".into()),
+        _ = tokio::time::sleep(Duration::from_secs(90)) =>
+            Err("Timed out waiting for this project's Metro on port 8081.".into()),
+        _ = async {
+            while probe_metro(8081, &root).await != Some(true) {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+        } => {
+            app.log("metro", "info", "Metro running on port 8081.");
+            Ok(root)
+        }
+    }
+}
+
 async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<Value> {
+    let ready_root = if matches!(input.action.as_str(), "run_android" | "reinstall_debug") {
+        if !android::valid_serial(&input.serial) {
+            return Err("Select an online Android device.".to_owned().into());
+        }
+        Some(ensure_android_metro(&app).await?)
+    } else {
+        None
+    };
     let _guard = app.actions.lock().await;
     let serial = &input.serial;
     let bytes = match input.action.as_str() {
@@ -569,9 +618,10 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
             command.current_dir(workspace::strip_win_prefix(&root.to_string_lossy()));
             match input.action.as_str() {
                 "run_android" | "reinstall_debug" => {
-                    if !android::valid_serial(serial) {
-                        return Err("Select an online Android device.".to_owned().into());
+                    if ready_root.as_ref() != Some(&root) || probe_metro(8081, &root).await != Some(true) {
+                        return Err("Metro stopped or the active project changed. Run again.".to_owned().into());
                     }
+                    reverse_metro(serial).await?;
                     if input.action == "reinstall_debug" {
                         let id = workspace::project_info(&root).await?.android_package;
                         if id.is_empty() || input.value.as_deref() != Some(id.as_str()) {
@@ -581,9 +631,9 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
                         app.log("metro", "info", "Debug app removed. Building and installing a fresh copy…");
                     }
                     if expo {
-                        command.args(["--no-install", "expo", "run:android", "--device", serial]);
+                        command.args(["--no-install", "expo", "run:android", "--device", serial, "--no-bundler"]);
                     } else {
-                        command.args(["--no-install", "react-native", "run-android", "--deviceId", serial]);
+                        command.args(["--no-install", "react-native", "run-android", "--deviceId", serial, "--no-packager"]);
                     }
                 }
                 "prebuild_clean" if expo => {
@@ -641,7 +691,7 @@ async fn rn_action(State(app): State<Shared>, Json(input): Json<Action>) -> Api<
             .await?
         }
         "metro_reverse" | "preview_ready" => {
-            android::args(serial, &["reverse", "tcp:8081", "tcp:8081"]).await?;
+            reverse_metro(serial).await?;
             if input.action == "preview_ready" {
                 let root = app.root().await?;
                 if probe_metro(8081, &root).await != Some(true) {

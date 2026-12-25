@@ -2384,7 +2384,7 @@ dependencies = [
 
 [[package]]
 name = "nativecore"
-version = "3.0.7"
+version = "3.0.8"
 dependencies = [
  "notify",
  "portable-pty",

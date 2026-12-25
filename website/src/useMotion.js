@@ -16,7 +16,7 @@ export function usePageMotion() {
       lenis.on('scroll', ScrollTrigger.update);
       gsap.ticker.add(tick);
 
-      // Animate the figure separately so the scrub owns the bezel transform.
+      // Animate the figure separately so the screenshot stays on the pixel grid.
       gsap.timeline().from(['#hero-title', '.hero-aside', '.hero-showcase'], {
         opacity: 0, y: 22, stagger: 0.11, duration: 1, ease: 'power4.out',
         clearProps: 'opacity,transform',
@@ -27,8 +27,8 @@ export function usePageMotion() {
           trigger: '.hero', start: 0, end: 'clamp(bottom top)', scrub: 0.6,
         },
       })
-        .fromTo('.showcase-bezel', { rotationX: 3, scale: 0.975 },
-          { rotationX: 0, scale: 1, duration: 0.4 }, 0)
+        .fromTo('.showcase-glow', { scale: 0.975 },
+          { scale: 1, duration: 0.4 }, 0)
         .to('.showcase-glow', { yPercent: 8, opacity: 0, duration: 1 }, 0);
 
       for (const section of document.querySelectorAll('main section')) {

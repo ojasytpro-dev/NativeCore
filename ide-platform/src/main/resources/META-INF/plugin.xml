@@ -25,6 +25,12 @@
                          groupName="NativeCore" enabledByDefault="true" level="WARNING"
                          implementationClass="dev.nativecore.ide.NativeModuleInspection"/>
         <codeInsight.lineMarkerProvider language="" implementationClass="dev.nativecore.ide.ReactNativeLineMarkerProvider"/>
+        <gotoSymbolContributor implementation="dev.nativecore.ide.ScriptSymbols"/>
+        <intentionAction>
+            <className>dev.nativecore.ide.WrapWithView</className>
+            <category>React Native</category>
+            <skipBeforeAfter>true</skipBeforeAfter>
+        </intentionAction>
         <typedHandler implementation="dev.nativecore.ide.JsxTypedHandler" order="first"/>
         <enterHandlerDelegate implementation="dev.nativecore.ide.JsxEnterHandler" order="first"/>
         <inline.completion.provider order="first, before LSPInlineCompletionProvider"
@@ -33,14 +39,12 @@
                                 implementationClass="dev.nativecore.ide.NativeCoreNeuralCompletionContributor"/>
         <weigher key="completion" id="nativecore.symbol" order="first, before priority"
                  implementationClass="dev.nativecore.ide.NativeCoreCompletionWeigher"/>
-        <completion.contributor language="any" order="last, before TextMateCompletionContributor, before wordCompletion"
-                                implementationClass="dev.nativecore.ide.ScriptCompletionFilter"/>
         <editorFactoryListener implementation="dev.nativecore.ide.ReactNativeEditorTools"/>
         <iconProvider implementation="dev.nativecore.ide.ReactNativeIconProvider" order="first"/>
         <projectConfigurable groupId="tools" id="dev.nativecore.settings" displayName="React Native &amp; Expo"
                              instance="dev.nativecore.ide.ReactNativeConfigurable"/>
 
-        <toolWindow id="Running Devices" stripeTitle="Device Preview" anchor="right" icon="icons/smartphone.svg"
+        <toolWindow id="Running Devices" stripeTitle="Running Devices" anchor="right" icon="icons/smartphone.svg"
                     factoryClass="dev.nativecore.ide.DeviceToolWindowFactory"/>
         <toolWindow id="Device Manager" anchor="right" secondary="true" icon="icons/android.svg"
                     factoryClass="dev.nativecore.ide.DeviceManagerToolWindowFactory"/>
@@ -175,7 +179,7 @@
         <action id="NativeCore.ShowReactNative" class="dev.nativecore.ide.NativeCoreActions$ShowReactNative"
                 icon="icons/package.svg" text="Packages &amp; Scripts"/>
         <action id="NativeCore.ShowDevices" class="dev.nativecore.ide.NativeCoreActions$ShowDevices"
-                icon="icons/smartphone.svg" text="Device Preview"/>
+                icon="icons/smartphone.svg" text="Running Devices"/>
         <action id="NativeCore.ShowDeviceManager" class="dev.nativecore.ide.NativeCoreActions$ShowDeviceManager"
                 icon="icons/android.svg" text="Android Device Manager..."/>
         <action id="NativeCore.ShowConsole" class="dev.nativecore.ide.NativeCoreActions$ShowConsole"

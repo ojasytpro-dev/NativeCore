@@ -82,7 +82,7 @@ public final class NativeCoreStatusBarWidgetFactory implements StatusBarWidgetFa
             var current = session.metroStatus();
             if (!session.engineStarted()) return session.statusBarText();
             String bundler = current == null ? "Metro unavailable" :
-                current.running() ? "Metro :" + current.port() : "Metro stopped";
+                current.running() ? "Metro running :" + current.port() : "Metro stopped";
             return session.statusBarText() + " · " + bundler;
         }
 

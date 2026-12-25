@@ -1,14 +1,14 @@
 {
-  "tag_name": "v3.0.5",
-  "html_url": "https://github.com/ojasytpro-dev/NativeCore/releases/tag/v3.0.5",
+  "tag_name": "v3.0.8",
+  "html_url": "https://github.com/ojasytpro-dev/NativeCore/releases/tag/v3.0.8",
   "assets": [
     {
-      "name": "NativeCore-Setup-3.0.5-win64.exe",
-      "browser_download_url": "https://github.com/ojasytpro-dev/NativeCore/releases/download/v3.0.5/NativeCore-Setup-3.0.5-win64.exe"
+      "name": "NativeCore-Setup-3.0.8-win64.exe",
+      "browser_download_url": "https://github.com/ojasytpro-dev/NativeCore/releases/download/v3.0.8/NativeCore-Setup-3.0.8-win64.exe"
     },
     {
-      "name": "NativeCore-Setup-3.0.5-win64.exe.sha256",
-      "browser_download_url": "https://github.com/ojasytpro-dev/NativeCore/releases/download/v3.0.5/NativeCore-Setup-3.0.5-win64.exe.sha256"
+      "name": "NativeCore-Setup-3.0.8-win64.exe.sha256",
+      "browser_download_url": "https://github.com/ojasytpro-dev/NativeCore/releases/download/v3.0.8/NativeCore-Setup-3.0.8-win64.exe.sha256"
     }
   ]
 }

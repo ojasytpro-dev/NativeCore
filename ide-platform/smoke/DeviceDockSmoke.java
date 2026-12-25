@@ -51,6 +51,18 @@ public class DeviceDockSmoke {
             SwingUtilities.invokeAndWait(DeviceDockSmoke::checkToolbar);
             var f = latest.get();
             System.out.println(f);
+            if (args.length > 1 && args[1].equals("passive")) {
+                if (f == null || f.width() <= 0 || f.height() <= 0) throw new AssertionError("No live frame");
+                SwingUtilities.invokeAndWait(() -> {
+                    var pane = (JScrollPane)((BorderLayout)panel.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+                    var canvas = (Container)pane.getViewport().getView();
+                    for (Component c : canvas.getComponents()) {
+                        if (c instanceof Canvas && c.isShowing() && c.getX() >= 22 && c.getY() >= 22) return;
+                    }
+                    throw new AssertionError("Missing or clipped live display");
+                });
+                return;
+            }
             var process = ProcessHandle.current();
             long cpu = process.info().totalCpuDuration().orElseThrow().toMillis();
             long start = System.nanoTime();
@@ -78,7 +90,8 @@ public class DeviceDockSmoke {
     }
 
     static void scroll(int direction) {
-        var canvas = (Container)((BorderLayout)panel.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        var pane = (JScrollPane)((BorderLayout)panel.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        var canvas = (Container)pane.getViewport().getView();
         var screen = java.util.Arrays.stream(canvas.getComponents()).filter(Canvas.class::isInstance)
                 .findFirst().orElseThrow();
         if (!screen.isShowing()) throw new AssertionError("Device surface hidden");
@@ -90,7 +103,8 @@ public class DeviceDockSmoke {
     }
 
     static void checkToolbar() {
-        var bar = (JPanel)((BorderLayout)panel.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+        var header = (JPanel)((BorderLayout)panel.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+        var bar = (JPanel)((BorderLayout)header.getLayout()).getLayoutComponent(BorderLayout.SOUTH);
         for (int width : new int[]{180, 320, 400, 460, 520, 590}) {
             bar.setSize(width, 32);
             bar.doLayout();
